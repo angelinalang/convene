@@ -1,0 +1,207 @@
+{
+  "scenario": {
+    "id": "scenario_team_dinner_friday",
+    "name": "Team Dinner Planning",
+    "description": "A team wants to plan a group dinner this Friday evening. Each participant's device contributes their availability and preferences. The consensus engine finds the best shared slot.",
+    "team": "Qualcomm Hackathon Team",
+    "request": "Plan a team dinner this Friday evening.",
+    "reference_date": "2026-08-07",
+    "event_type": "dinner",
+    "location_type": "restaurant near office",
+    "notes": [
+      "reference_date is a Friday (2026-08-07).",
+      "Calendar busy blocks use day-of-week labels that resolve against reference_date.",
+      "Candidate slots are 60 minutes. Boundary touches (busy ends == slot starts) are NOT conflicts.",
+      "Design intent: friday_1830 is the only slot where all 3 participants are free, making convergence deterministic."
+    ]
+  },
+
+  "participants": [
+    {
+      "id": "participant_alex",
+      "name": "Alex Chen",
+      "role": "Team Lead",
+      "device_id": "device_001",
+      "preferences": {
+        "time_of_day": "evening",
+        "preferred_start_window": { "earliest": "17:00", "latest": "19:30" },
+        "location": "near_office",
+        "dietary": "none",
+        "budget": "medium",
+        "notes": "Prefers to wrap up by 7:30 PM due to a standing client call.",
+        "time_scores": {
+          "friday_1800": 9,
+          "friday_1830": 10,
+          "friday_1900": 8,
+          "friday_1930": 5
+        }
+      },
+      "calendar": {
+        "week_of": "2026-08-03",
+        "busy_blocks": [
+          { "day": "monday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "tuesday",   "start": "14:00", "end": "15:30", "label": "Design review" },
+          { "day": "wednesday", "start": "10:00", "end": "11:00", "label": "1:1 with manager" },
+          { "day": "thursday",  "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "thursday",  "start": "15:00", "end": "16:30", "label": "Sprint retrospective" },
+          { "day": "friday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "friday",    "start": "19:30", "end": "21:00", "label": "Client call - blocks 7:30 PM onward" }
+        ]
+      }
+    },
+
+    {
+      "id": "participant_jordan",
+      "name": "Jordan Rivera",
+      "role": "Software Engineer",
+      "device_id": "device_002",
+      "preferences": {
+        "time_of_day": "evening",
+        "preferred_start_window": { "earliest": "18:30", "latest": "21:00" },
+        "location": "flexible",
+        "dietary": "vegetarian",
+        "budget": "medium",
+        "notes": "Goes to the gym Friday evenings; available only after 6:30 PM.",
+        "time_scores": {
+          "friday_1800": 4,
+          "friday_1830": 10,
+          "friday_1900": 9,
+          "friday_1930": 8
+        }
+      },
+      "calendar": {
+        "week_of": "2026-08-03",
+        "busy_blocks": [
+          { "day": "monday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "tuesday",   "start": "18:00", "end": "19:30", "label": "Yoga class" },
+          { "day": "wednesday", "start": "13:00", "end": "14:00", "label": "Lunch with mentor" },
+          { "day": "thursday",  "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "thursday",  "start": "17:00", "end": "18:30", "label": "Gym" },
+          { "day": "friday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "friday",    "start": "17:00", "end": "18:30", "label": "Gym - blocks before 6:30 PM" }
+        ]
+      }
+    },
+
+    {
+      "id": "participant_sam",
+      "name": "Sam Patel",
+      "role": "Product Designer",
+      "device_id": "device_003",
+      "preferences": {
+        "time_of_day": "early_evening",
+        "preferred_start_window": { "earliest": "17:30", "latest": "19:00" },
+        "location": "near_office",
+        "dietary": "none",
+        "budget": "budget_friendly",
+        "notes": "Prefers to start early; has a standing family call at 7:30 PM.",
+        "time_scores": {
+          "friday_1800": 10,
+          "friday_1830": 9,
+          "friday_1900": 7,
+          "friday_1930": 3
+        }
+      },
+      "calendar": {
+        "week_of": "2026-08-03",
+        "busy_blocks": [
+          { "day": "monday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "tuesday",   "start": "15:00", "end": "16:00", "label": "Design critique" },
+          { "day": "wednesday", "start": "11:00", "end": "12:00", "label": "Sprint planning" },
+          { "day": "thursday",  "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "friday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
+          { "day": "friday",    "start": "19:30", "end": "21:00", "label": "Family call - blocks 7:30 PM onward" }
+        ]
+      }
+    }
+  ],
+
+  "candidates": [
+    {
+      "id": "friday_1800",
+      "date": "2026-08-07",
+      "start_time": "18:00",
+      "end_time": "19:00",
+      "duration_minutes": 60,
+      "label": "Friday 6:00 PM",
+      "availability_notes": "Jordan unavailable (gym ends 18:30)"
+    },
+    {
+      "id": "friday_1830",
+      "date": "2026-08-07",
+      "start_time": "18:30",
+      "end_time": "19:30",
+      "duration_minutes": 60,
+      "label": "Friday 6:30 PM",
+      "availability_notes": "All 3 participants free - boundary touches are not conflicts"
+    },
+    {
+      "id": "friday_1900",
+      "date": "2026-08-07",
+      "start_time": "19:00",
+      "end_time": "20:00",
+      "duration_minutes": 60,
+      "label": "Friday 7:00 PM",
+      "availability_notes": "Alex unavailable (client call at 19:30 overlaps); Sam unavailable (family call at 19:30 overlaps)"
+    },
+    {
+      "id": "friday_1930",
+      "date": "2026-08-07",
+      "start_time": "19:30",
+      "end_time": "20:30",
+      "duration_minutes": 60,
+      "label": "Friday 7:30 PM",
+      "availability_notes": "Alex unavailable (client call); Sam unavailable (family call)"
+    }
+  ],
+
+  "scoring_weights": {
+    "availability": 0.6,
+    "time_preference": 0.4
+  },
+
+  "expected_scores": {
+    "friday_1800": {
+      "available_participants": ["participant_alex", "participant_sam"],
+      "availability_count": 2,
+      "availability_score": 6.67,
+      "preference_score": 9.5,
+      "final_score": 7.8
+    },
+    "friday_1830": {
+      "available_participants": ["participant_alex", "participant_jordan", "participant_sam"],
+      "availability_count": 3,
+      "availability_score": 10.0,
+      "preference_score": 9.67,
+      "final_score": 9.87
+    },
+    "friday_1900": {
+      "available_participants": ["participant_jordan"],
+      "availability_count": 1,
+      "availability_score": 3.33,
+      "preference_score": 9.0,
+      "final_score": 5.6
+    },
+    "friday_1930": {
+      "available_participants": ["participant_jordan"],
+      "availability_count": 1,
+      "availability_score": 3.33,
+      "preference_score": 8.0,
+      "final_score": 5.2
+    }
+  },
+
+  "expected_winner": {
+    "candidate_id": "friday_1830",
+    "label": "Friday 6:30 PM",
+    "date": "2026-08-07",
+    "start_time": "18:30",
+    "end_time": "19:30",
+    "available_participants": ["participant_alex", "participant_jordan", "participant_sam"],
+    "availability_count": 3,
+    "availability_score": 10.0,
+    "preference_score": 9.67,
+    "final_score": 9.87,
+    "reason": "Only slot with 3/3 participant availability; highest combined preference score (9.87/10)"
+  }
+}
