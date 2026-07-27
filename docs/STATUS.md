@@ -1,0 +1,58 @@
+# Convene — Status Snapshot
+
+**As of:** Jul 27, 2026 · **Owner:** Angelina (PM) · Updated each standup.
+Companion to `ROADMAP.md`. This is the "where we actually are" doc; the roadmap is the plan.
+
+---
+
+## TL;DR
+
+Phase 0 ran ~4 days long — **we are in recovery.** We're folding the rest of Phase 0 and the Phase 1 vertical slice into one compressed push. Two reframes turned the biggest scare into a non-issue:
+
+- **NPU was never a hardware blocker.** We have **Snapdragon X Elite laptops** on our desks — the NPU is here now. The confusion was logistics ("we don't have the devices"), but the important device was already in hand. **NPU work starts now.**
+- **Aug 3 equipment handout = the *mobile* device only.** We build **laptop-to-laptop**, so the mobile unit is a swap-in for the second peer at the end — not a dependency. The demo works even if it never arrives.
+
+Non-negotiable core still on track: **two devices, on-device inference, converge on a plan, live.**
+
+---
+
+## Where each workstream stands
+
+| Owner | Workstream | Status | Next checkpoint |
+| --- | --- | --- | --- |
+| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Unblocked, starting** — hardware confusion cleared | NPU hello-world **Jul 29** (or CPU fallback, on evidence) |
+| **Sanket** (SWE-2) | Protocol + negotiation loop | Spec codified in `CONTRACTS.md` | Model answers structured prompt **Jul 29** |
+| **M.** (SWE-3) | Transport + dashboard + app | Transport hello-world working (laptop↔laptop) | Live negotiation render **Aug 1** |
+| **Nishi** (Data) | Fixtures + eval harness | Personas drafted in `DEMO.md` | Deterministic fixtures load + converge **Jul 29** |
+| **Angelina** (PM) | Script, contracts, seams | `DEMO.md` + `CONTRACTS.md` done & pushed | Contracts signed off by all 3 engineers **today** |
+
+---
+
+## Revised deadlines (compressed)
+
+| Date | Must be true | Owner |
+| --- | --- | --- |
+| **Today Jul 27** | `CONTRACTS.md` signed off by Sanket, M., Nishi. Samhitha starts NPU work on her X Elite. | You + all |
+| **Tue Jul 29** | **NPU hello-world** (tokens on the X Elite NPU) — or CPU fallback called, on evidence. Protocol locked, transport working, fixtures load. | Samhitha / Sanket / M. / Nishi |
+| **Thu Jul 31** | Model answers a structured negotiation prompt on NPU, behind the interface. | Samhitha + Sanket |
+| **Fri–Sat Aug 1–2** | **Two agents (two laptops) converge on a time, end-to-end, live.** Then feature freeze. | Sanket + M. |
+| **Sat Aug 2** | Deterministic scenario runs clean; dashboard legible. | Nishi + you |
+| **Aug 3** | Equipment handout — swap mobile Snapdragon in as second peer + confirm; else demo laptop-to-laptop. | Samhitha + M. |
+| **Aug 3–4** | Rehearse (protect this), backup video, demo-safe mode. | All |
+| **Aug 4–5** | Code freeze, final rehearsal, submit. | All |
+
+---
+
+## Decisions locked this week
+
+- **Build laptop-to-laptop**, device-agnostic, everything behind the `CONTRACTS.md` `proposal` interface so NPU-vs-CPU is a backend swap.
+- **NPU checkpoint Jul 29** — start on **Qualcomm AI Hub** (pre-optimized models) before hand-converting anything. CPU fallback is a legitimate result.
+- **Aug 3 = swap-and-confirm**, CPU/NPU-on-laptop is the baseline demo; mobile device is upside.
+- **NFC tap: cut.** Button/QR trigger only.
+- **Finetuning: parked.** Nishi is on fixtures + end-to-end run.
+
+## Open items
+
+- [ ] Confirm `CONTRACTS.md` sign-off from all three engineers (today).
+- [ ] Samhitha: which small LLM from AI Hub runs on the X Elite? (verify against current docs)
+- [ ] Verify venue network assumptions for the multi-device transport.

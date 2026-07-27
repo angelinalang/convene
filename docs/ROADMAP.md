@@ -4,6 +4,8 @@
 **Build window:** Jul 21 → Aug 5, 2026 (~2 weeks)
 **Team:** 3 software eng, 1 data eng, 1 PM (contributes code)
 
+> **Status as of Jul 27:** Phase 0 ran ~4 days long — we are in recovery, compressing Phase 0 + the Phase 1 slice into one push. See `STATUS.md` for the current snapshot and revised dates. Key updates baked into this doc: we already have **Snapdragon X Elite laptops** (NPU work is unblocked and starts now), the **Aug 3 equipment handout** provides the *mobile* device (a swap, not a dependency), so we build **laptop-to-laptop**. NFC tap is cut; finetuning stays parked.
+
 ---
 
 ## One-line pitch
@@ -47,31 +49,30 @@ If a task isn't in service of this, it's a stretch goal.
 
 ## Phased roadmap
 
-### Phase 0 — De-risk & prove the hard parts (Jul 21–24)
-Goal is *not* features. It's killing the two things that can sink you.
+### Phase 0 — De-risk & prove the hard parts (Jul 21–27, ran long)
+Goal is *not* features. It's killing the two things that can sink you. **Ran ~4 days over; folded into the compressed push below.**
 
-- [ ] **SWE-1:** NPU "hello world" — any quantized LLM generating tokens on the X Elite NPU via ONNX Runtime QNN EP.
-- [ ] **SWE-3:** P2P transport "hello world" — PC and mobile exchange a JSON message (local WebSocket / mDNS discovery). No agents yet.
-- [ ] **SWE-2:** Negotiation protocol spec (1 page) — messages agents exchange (availability windows, weighted preferences, proposals, votes) + consensus rule. Model-agnostic.
+- [ ] **SWE-1:** NPU "hello world" — any quantized LLM generating tokens on the X Elite NPU via ONNX Runtime QNN EP. *(Unblocked — X Elite laptops are in hand. Start now; CPU fallback behind the same interface.)*
+- [x] **SWE-3:** P2P transport "hello world" — two machines exchange a JSON message (local WebSocket / mDNS discovery). No agents yet. *(laptop↔laptop)*
+- [ ] **SWE-2:** Negotiation protocol spec (1 page) — messages agents exchange (availability windows, weighted preferences, proposals, votes) + consensus rule. Model-agnostic. *(codified in `CONTRACTS.md`)*
 - [ ] **Data eng:** Canonical demo scenario as fixtures — 2–3 personas with calendars + preferences that *deterministically* converge. Doubles as the test harness.
-- [ ] **PM:** Lock demo script v1 + exact happy path. Freeze scope.
+- [x] **PM:** Lock demo script v1 + exact happy path (`DEMO.md`). Freeze scope. Sign off shared contracts (`CONTRACTS.md`).
 
-> **HARD GATE (Jul 23):** If the NPU path isn't working, choose the fallback (CPU/GPU on-device still preserves the privacy story; NPU becomes stretch). Do not discover this in week 2.
+> **GATE reframed (Jul 27):** The NPU blocker was *logistics, not difficulty* — the X Elite laptops (with NPU) have been on our desks all along. So NPU work starts now. Real gate: **NPU hello-world by Jul 29, on evidence, or call the CPU fallback.** Either keeps the privacy story intact.
 >
-> **Milestone (Jul 23): both hardest risks proven or fallback chosen.**
+> **Milestone: hardest risks proven or fallback chosen by Jul 29.**
 
-### Phase 1 — Vertical slice (Jul 24–27)
-Thinnest possible end-to-end: two agents, two devices, one real negotiation.
-Deciding between NFC communication or app 
+### Phase 1 — Vertical slice (compressed, Jul 27 – Aug 1)
+Thinnest possible end-to-end: two agents, two machines, one real negotiation. **Built laptop-to-laptop** (the Aug 3 mobile device swaps in later as the second peer).
 
-- [ ] On-device model answers a structured negotiation prompt (SWE-1 + SWE-2).
-- [ ] Two agents exchange constraints over the transport and converge on a **time** (SWE-2 + SWE-3).
+- [ ] On-device model answers a structured negotiation prompt (SWE-1 + SWE-2). *(target Jul 29)*
+- [ ] Two agents exchange constraints over the transport and converge on a **time** (SWE-2 + SWE-3). *(target Aug 1)*
 - [ ] Dashboard renders the negotiation live, even if ugly (SWE-3).
 - [ ] Deterministic scenario runs end-to-end (Data eng + PM).
 
-> **Milestone (Jul 27): a plan is reached across two real devices, on-device inference in the loop.** This is your fallback demo — from here, everything is upside.
+> **Milestone (Aug 1): a plan is reached across two machines, on-device inference in the loop.** This is your fallback demo — from here, everything is upside.
 
-### Phase 2 — Make it the real product (Jul 28–31)
+### Phase 2 — Make it the real product (compressed, Aug 1–2)
 
 - [ ] Preference weighting (budget/location/timing), not just time (SWE-2 + Data eng).
 - [ ] **Activity/venue** proposal, not just a time slot.
@@ -80,10 +81,11 @@ Deciding between NFC communication or app
 - [ ] NPU telemetry readout so you can *point at* the NPU doing work (SWE-1).
 - [ ] **Stretch kickoff:** finetune on AI Cloud 100 *only if* base model negotiation quality is measurably weak per eval harness. Otherwise stays parked.
 
-> **Milestone (Jul 31): full happy path works. Feature freeze.**
+> **Milestone (Aug 2): full happy path works. Feature freeze.**
 
-### Phase 3 — Harden & rehearse (Aug 1–3)
+### Phase 3 — Harden & rehearse (Aug 2–4, incl. Aug 3 device swap)
 
+- [ ] **Aug 3:** Equipment handout arrives — swap the **mobile Snapdragon** in as the second peer and confirm; if it's not clean, demo laptop-to-laptop. Swap-and-confirm only, not new build.
 - [ ] No new features. Bug-fix + handle demo failure modes (network hiccup, model stall).
 - [ ] **"Demo safe mode":** canned-but-real replay path if live inference misbehaves on stage. Non-negotiable insurance.
 - [ ] Full dry runs, timed, on the actual devices, on a venue-like network.
@@ -100,16 +102,19 @@ Deciding between NFC communication or app
 ## Scope cuts, decided in advance
 
 - **Reservations/ticketing:** mocked backend + real approval UI. Never build real OpenTable/Ticketmaster integration.
-- **Participants:** exactly **2 devices** for the live demo. Protocol designed for N, demoed with 2. A third can be a simulated agent on the PC to *show* scale.
+- **Participants:** exactly **2 devices** for the live demo. Protocol designed for N, demoed with 2. Built **laptop-to-laptop**; the Aug 3 mobile device swaps in as the second peer for visual effect. A third can be a simulated agent on the PC to *show* scale.
 - **Auth/accounts/onboarding:** hardcode personas. Zero login flow.
+- **NFC "tap to initiate":** **cut.** Needs the mobile device we don't have until Aug 3 — no time to build + rehearse. Trigger is a button/QR on the dashboard. (Was NameDrop-style Phase 2 stretch.)
 - **Finetuning:** stretch only, gated on eval evidence. Ships as "here's how it gets smarter" narrative even if not live.
 
 ## Top risks
 
-1. **NPU inference is fiddly** → Phase 0 gate + CPU/GPU fallback that keeps the privacy story intact.
-2. **Multi-device networking on venue WiFi** → test on hotspot/isolated network early; have wired/local fallback.
-3. **Integration seams** (PM-owned) → vertical slice by Jul 27 forces integration early, not on Aug 4.
-4. **Live-inference stage fright** → "demo safe mode" + backup video.
+1. **Schedule compression** → Phase 0 ran ~4 days long. Recovery plan in `STATUS.md`; protect Aug 2–4 rehearsal time — do not spend it on features.
+2. **NPU toolchain is fiddly** (not a hardware blocker — X Elite laptops are in hand) → Jul 29 hello-world checkpoint on Qualcomm AI Hub first; CPU fallback behind the same `CONTRACTS.md` interface keeps the privacy story intact.
+3. **Second physical device (mobile) only arrives Aug 3** → build laptop-to-laptop so the mobile unit is a swap, not a dependency. Demo works even if it never shows.
+4. **Multi-device networking on venue WiFi** → test on hotspot/isolated network early; have wired/local fallback.
+5. **Integration seams** (PM-owned) → `CONTRACTS.md` signed off by all engineers; vertical slice forces integration early.
+6. **Live-inference stage fright** → "demo safe mode" + backup video.
 
 ---
 
