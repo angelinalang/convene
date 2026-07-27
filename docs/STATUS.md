@@ -18,13 +18,15 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 
 ## Where each workstream stands
 
+> **Verified vs. unconfirmed:** Only the PM docs (`DEMO.md`, `CONTRACTS.md`) are confirmed done — we wrote them. Everything else below reflects *assignments and drafts*, not confirmed engineering progress. Statuses marked **Unconfirmed / Draft only** need verifying directly with the owner (see open items). Pending team standup updates.
+
 | Owner | Workstream | Status | Next checkpoint |
 | --- | --- | --- | --- |
-| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Unblocked, starting** — hardware confusion cleared | NPU hello-world **Jul 29** (or CPU fallback, on evidence) |
-| **Sanket** (SWE-2) | Protocol + negotiation loop | Spec codified in `CONTRACTS.md` | Model answers structured prompt **Jul 29** |
+| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Unconfirmed** — hardware confusion cleared, but progress not verified | NPU hello-world **Jul 29** (or CPU fallback, on evidence) |
+| **Sanket** (SWE-2) | Protocol + negotiation loop | **Draft only** — spec codified in `CONTRACTS.md` by PM; Sanket to confirm + build | Model answers structured prompt **Jul 29** |
 | **M.** (SWE-3) | Transport + dashboard + app | **Unconfirmed** — transport hello-world status not yet verified with M. | Confirm transport works laptop↔laptop; live negotiation render **Aug 1** |
-| **Nishi** (Data) | Fixtures + eval harness | Personas drafted in `DEMO.md` | Deterministic fixtures load + converge **Jul 29** |
-| **Angelina** (PM) | Script, contracts, seams | `DEMO.md` + `CONTRACTS.md` done & pushed | Contracts signed off by all 3 engineers **today** |
+| **Nishi** (Data) | Fixtures + eval harness | **Draft only** — personas drafted in `DEMO.md` by PM; fixtures not yet built | Deterministic fixtures load + converge **Jul 29** |
+| **Angelina** (PM) | Script, contracts, seams | **`DEMO.md` + `CONTRACTS.md` written & pushed** ✅ (verified) | Contracts signed off by all 3 engineers **today** |
 
 ---
 
