@@ -1,110 +1,119 @@
 # Convene — Shared Contracts
 
-**Owner:** Angelina (PM) · **Purpose:** the single source of truth all three engineers build against, so Phase 1 is *assembly, not renegotiation*.
+**Owner:** Angelina (PM) · **Purpose:** the single source of truth all engineers build against, so integration is *assembly, not renegotiation*.
 
-If Sanket (protocol), M. (transport), and Nishi (fixtures) all conform to this file, their pieces snap together on Jul 24. Any change here must be agreed by all three + PM before editing.
-
----
-
-## The three seams this protects
-
-```
-Nishi's fixtures ──load──> Sanket's agent ──messages──> M.'s transport ──render──> M.'s dashboard
-        │                        │                            │
-   (fixture shape)         (message shapes)            (envelope shape)
-        └──────────── all defined below; verified compatible before Phase 1 ─────────┘
-```
+**v2 (Jul 27):** Aligned to Nishi's shipped fixture + eval harness (`data/fixtures/scenario_team_dinner.json`, `evals/run_scenario.py`), which are real, tested, and deterministic. Sanket builds the agent/protocol against **this** shape. Any change must be agreed by all engineers + PM before editing.
 
 ---
 
-## 1. Message envelope (M.'s transport carries these)
+## The seams this protects
 
-Every message on the wire is JSON with this outer shape:
+```
+Nishi's fixture ──load──> Sanket's agent ──messages──> M.'s transport ──render──> M.'s dashboard
+   (per-device            (derives availability,      (envelope shape)      (shows scoring
+    fixture shape)         emits on-wire payloads)                            + winner)
+```
+
+**Privacy boundary (non-negotiable — this is the whole pitch):** a participant's raw `calendar.busy_blocks` **never leave the device**. Each device loads its own fixture locally, computes its availability against the shared candidate slots, and emits only *derived* data (per-slot availability + `time_scores`). The coordinator scores on those — it never sees a busy block.
+
+> Note: Nishi's `run_scenario.py` reads all participants' calendars from one file — correct for an offline *eval/test*, but the live system must keep raw calendars on-device per the boundary above.
+
+---
+
+## 1. Per-device fixture (Nishi produces; each device loads only its own)
+
+One participant block, exactly as in `scenario_team_dinner.json`:
 
 ```json
 {
-  "type": "plan_request | constraints | proposal | vote | consensus",
-  "from": "alice | bob",
-  "session_id": "string",
-  "payload": { ... }
-}
-```
-
-Transport only needs to deliver the envelope intact + preserve `from`/`session_id`. It does **not** inspect `payload`.
-
----
-
-## 2. Message payloads (Sanket's protocol defines these)
-
-**plan_request** — coordinator → all agents
-```json
-{ "activity": "dinner", "window": "this_week", "requested_by": "alice" }
-```
-
-**constraints** — each agent → coordinator (calendars NEVER included)
-```json
-{
-  "free_slots": ["Thu-19:00", "Fri-19:00"],
+  "id": "participant_jordan",
+  "name": "Jordan Rivera",
+  "device_id": "device_002",
   "preferences": {
-    "budget": "mid",
-    "cuisine": ["italian", "japanese"],
-    "location": "downtown",
-    "earliest": "18:30"
-  }
+    "time_of_day": "evening",
+    "preferred_start_window": { "earliest": "18:30", "latest": "21:00" },
+    "location": "flexible",
+    "dietary": "vegetarian",
+    "budget": "medium",
+    "time_scores": { "friday_1800": 4, "friday_1830": 10, "friday_1900": 9, "friday_1930": 8 }
+  },
+  "calendar": { "week_of": "2026-08-03", "busy_blocks": [ { "day": "friday", "start": "17:00", "end": "18:30", "label": "Gym" } ] }
 }
 ```
 
-**proposal** — model output (generated on-device / NPU)
-```json
-{ "time": "Thu-19:00", "venue_type": "italian", "budget": "mid", "location": "downtown" }
-```
+`calendar.busy_blocks` is **device-local only**. `preferences` (incl. `time_scores`) is what the device is willing to share.
 
-**vote** — agent → coordinator, scoring a proposal
-```json
-{ "proposal_ref": "Thu-19:00/italian", "score": 0.0, "accept": true }
-```
+---
 
-**consensus** — coordinator → all, once the rule below fires
+## 2. Shared candidate slots (part of the scenario; known to all)
+
 ```json
-{ "time": "Thu-19:00", "venue_type": "italian", "location": "downtown", "agreed_by": ["alice", "bob"] }
+{ "id": "friday_1830", "date": "2026-08-07", "start_time": "18:30", "end_time": "19:30", "duration_minutes": 60, "label": "Friday 6:30 PM" }
 ```
 
 ---
 
-## 3. Consensus rule (Sanket implements)
+## 3. Message envelope (M.'s transport carries these)
 
-> A proposal reaches consensus when **every** participating agent returns `accept: true`
-> **OR** its summed score is the highest after a capped number of rounds (default 3).
-> In the demo scenario, both agents accept the Thursday/Italian proposal on round 1 → clean convergence.
+```json
+{ "type": "plan_request | availability | consensus", "from": "device_002", "session_id": "string", "payload": { ... } }
+```
+
+Transport delivers the envelope intact and preserves `from` / `session_id`. It does not inspect `payload`.
 
 ---
 
-## 4. Fixture shape (Nishi produces; must match constraints above)
+## 4. Message payloads (Sanket's protocol)
 
-Each persona fixture is exactly the input an agent loads locally:
+**plan_request** — coordinator → all devices (announces the shared candidate slots)
+```json
+{ "event_type": "dinner", "request": "Plan a team dinner this Friday evening.", "candidates": ["friday_1800", "friday_1830", "friday_1900", "friday_1930"] }
+```
 
+**availability** — each device → coordinator (derived locally; NO busy_blocks)
 ```json
 {
-  "name": "bob",
-  "device": "mobile",
-  "calendar": [ { "day": "Wed", "busy": ["12:00-13:00"] }, ... ],
-  "preferences": {
-    "budget": "mid",
-    "cuisine": ["italian", "mexican"],
-    "location": "downtown",
-    "earliest": "18:30"
-  }
+  "device_id": "device_002",
+  "available": { "friday_1800": false, "friday_1830": true, "friday_1900": true, "friday_1930": true },
+  "time_scores": { "friday_1800": 4, "friday_1830": 10, "friday_1900": 9, "friday_1930": 8 }
 }
 ```
 
-Rule: the agent derives `free_slots` from `calendar` locally, then only ever emits the `constraints` payload — `calendar` stays on-device. This is the privacy guarantee, enforced by the data shape itself.
+**consensus** — coordinator → all, once scoring completes
+```json
+{ "winner": "friday_1830", "label": "Friday 6:30 PM", "date": "2026-08-07", "start_time": "18:30",
+  "final_score": 9.87, "availability_count": 3, "agreed_by": ["device_001", "device_002", "device_003"] }
+```
 
 ---
 
-## PM compatibility checklist (Angelina signs off before Phase 1)
+## 5. Consensus rule (Sanket implements — matches `run_scenario.py` exactly)
 
-- [ ] Sanket's `constraints`/`proposal` fields == the `preferences` keys in Nishi's fixtures (budget, cuisine, location, earliest).
-- [ ] M.'s envelope preserves `type`, `from`, `session_id` unmodified.
-- [ ] Nishi's fixtures for Alice + Bob deterministically yield **Thu 19:00 / italian / downtown** (matches `DEMO.md`).
-- [ ] `calendar` never appears in any on-the-wire payload — only `free_slots` does.
-- [ ] All three engineers have read this file and agree.
+For each candidate slot, across all participants:
+- `availability_score = (available_count / total) * 10`
+- `preference_score   = mean(time_scores of available participants)`
+- `final_score = 0.6 * availability_score + 0.4 * preference_score`  *(weights = `scoring_weights` in fixture)*
+
+**Winner = highest `final_score`.** Availability overlap is a strict overlap test; a busy block ending exactly when a slot starts is **not** a conflict.
+
+> Demo scenario converges deterministically on **`friday_1830`** (only 3/3-available slot, final_score 9.87). Sanket's agent must reproduce the `expected_scores` in the fixture — that's the pass condition.
+
+---
+
+## PM compatibility checklist (sign off before wiring the loop)
+
+- [ ] Sanket's scoring reproduces `expected_scores` in `scenario_team_dinner.json` (winner `friday_1830`).
+- [ ] Devices emit **`availability` + `time_scores` only** — `busy_blocks` never appear in any on-the-wire payload.
+- [ ] M.'s envelope preserves `type`, `from`, `session_id` unmodified; dashboard renders per-slot scores + winner.
+- [ ] Field names match the fixture exactly (`time_scores`, `preferred_start_window`, `candidates`, `scoring_weights`).
+- [ ] All engineers have read this file and agree.
+
+---
+
+## ⚠️ Open decision — demo narrative (PM to resolve)
+
+Nishi's fixture is **3 participants, Friday dinner, time-only** (no cuisine/venue). `DEMO.md` still describes **2 participants (Alice/Bob), "dinner this week" → Thursday Italian downtown**. These must be reconciled:
+- **Adopt Nishi's** (3 people, Friday, time-only) → simplest, matches working code; update `DEMO.md`. Note: roadmap says demo on **2 devices** — the 3rd can be a simulated agent on the PC.
+- **Keep venue/cuisine** → someone must extend the fixture + scoring to include it (added scope).
+
+Recommendation: adopt Nishi's shape as-is for the vertical slice; treat venue/cuisine as Phase 2 upside.
