@@ -55,7 +55,7 @@ Goal is *not* features. It's killing the two things that can sink you. **Ran ~4 
 - [ ] **SWE-1:** NPU "hello world" — any quantized LLM generating tokens on the X Elite NPU via ONNX Runtime QNN EP. *(Unblocked — X Elite laptops are in hand. Start now; CPU fallback behind the same interface.)*
 - [ ] **SWE-3:** P2P transport "hello world" — two machines exchange a JSON message (local WebSocket / mDNS discovery). No agents yet. *(laptop↔laptop; status unconfirmed — verify with M.)*
 - [ ] **SWE-2:** Negotiation protocol spec (1 page) — messages agents exchange (availability windows, weighted preferences, proposals, votes) + consensus rule. Model-agnostic. *(draft codified in `CONTRACTS.md`; Sanket to confirm + own)*
-- [ ] **Data eng:** Canonical demo scenario as fixtures — 2–3 personas with calendars + preferences that *deterministically* converge. Doubles as the test harness. *(personas drafted in `DEMO.md`; fixtures not yet built — verify with Nishi)*
+- [x] **Data eng:** Canonical demo scenario as fixtures — personas with calendars + preferences that *deterministically* converge. Doubles as the test harness. ✅ *(Nishi pushed `data/fixtures/scenario_team_dinner.json` + `evals/run_scenario.py`)*
 - [x] **PM:** Lock demo script v1 + exact happy path (`DEMO.md`). ✅ Freeze scope. ✅ *(both done)*
 - [ ] **PM:** Get `CONTRACTS.md` signed off by all three engineers. *(doc written; sign-off still pending)*
 

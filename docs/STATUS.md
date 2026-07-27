@@ -25,7 +25,7 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 | **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Unconfirmed** — hardware confusion cleared, but progress not verified | NPU hello-world **Jul 29** (or CPU fallback, on evidence) |
 | **Sanket** (SWE-2) | Protocol + negotiation loop | **Draft only** — spec codified in `CONTRACTS.md` by PM; Sanket to confirm + build | Model answers structured prompt **Jul 29** |
 | **M.** (SWE-3) | Transport + dashboard + app | **Unconfirmed** — transport hello-world status not yet verified with M. | Confirm transport works laptop↔laptop; live negotiation render **Aug 1** |
-| **Nishi** (Data) | Fixtures + eval harness | **Draft only** — personas drafted in `DEMO.md` by PM; fixtures not yet built | Deterministic fixtures load + converge **Jul 29** |
+| **Nishi** (Data) | Fixtures + eval harness | **Done (verified in repo)** ✅ — `data/fixtures/scenario_team_dinner.json` + `evals/run_scenario.py` pushed | Reconcile fixture schema with `CONTRACTS.md` (see note) |
 | **Angelina** (PM) | Script, contracts, seams | **`DEMO.md` + `CONTRACTS.md` written & pushed** ✅ (verified) | Contracts signed off by all 3 engineers **today** |
 
 ---
@@ -56,6 +56,7 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 ## Open items
 
 - [ ] Confirm `CONTRACTS.md` sign-off from all three engineers (today).
+- [ ] **Reconcile Nishi's fixture schema with `CONTRACTS.md`.** Her scenario (`scenario_team_dinner.json`) is built and deterministic (converges on Friday 18:30, 3 participants) — but it uses a different shape/naming than the `CONTRACTS.md` draft (e.g. `time_scores`/named slots vs. `free_slots`/`preferences`, Friday-dinner vs. the "dinner this week" demo scenario). Pick ONE canonical schema so Sanket builds the agent against the same shape Nishi's data provides. This is exactly the kind of seam the contract exists to prevent — resolve it before Sanket wires up the loop.
 - [ ] **Verify actual status of each workstream directly with the owner** — this board reflects assignments, not all confirmed progress. Anything not personally confirmed is "unconfirmed," not done.
 - [ ] M.: confirm whether transport hello-world (laptop↔laptop message pass) is actually working or still in progress.
 - [ ] Samhitha: which small LLM from AI Hub runs on the X Elite? (verify against current docs)
