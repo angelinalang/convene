@@ -53,7 +53,7 @@ If a task isn't in service of this, it's a stretch goal.
 Goal is *not* features. It's killing the two things that can sink you. **Ran ~4 days over; folded into the compressed push below.**
 
 - [ ] **SWE-1:** NPU "hello world" — any quantized LLM generating tokens on the X Elite NPU via ONNX Runtime QNN EP. *(Unblocked — X Elite laptops are in hand. Start now; CPU fallback behind the same interface.)*
-- [x] **SWE-3:** P2P transport "hello world" — two machines exchange a JSON message (local WebSocket / mDNS discovery). No agents yet. *(laptop↔laptop)*
+- [ ] **SWE-3:** P2P transport "hello world" — two machines exchange a JSON message (local WebSocket / mDNS discovery). No agents yet. *(laptop↔laptop; status unconfirmed — verify with M.)*
 - [ ] **SWE-2:** Negotiation protocol spec (1 page) — messages agents exchange (availability windows, weighted preferences, proposals, votes) + consensus rule. Model-agnostic. *(codified in `CONTRACTS.md`)*
 - [ ] **Data eng:** Canonical demo scenario as fixtures — 2–3 personas with calendars + preferences that *deterministically* converge. Doubles as the test harness.
 - [x] **PM:** Lock demo script v1 + exact happy path (`DEMO.md`). Freeze scope. Sign off shared contracts (`CONTRACTS.md`).

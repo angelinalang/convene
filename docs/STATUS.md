@@ -22,7 +22,7 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 | --- | --- | --- | --- |
 | **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Unblocked, starting** — hardware confusion cleared | NPU hello-world **Jul 29** (or CPU fallback, on evidence) |
 | **Sanket** (SWE-2) | Protocol + negotiation loop | Spec codified in `CONTRACTS.md` | Model answers structured prompt **Jul 29** |
-| **M.** (SWE-3) | Transport + dashboard + app | Transport hello-world working (laptop↔laptop) | Live negotiation render **Aug 1** |
+| **M.** (SWE-3) | Transport + dashboard + app | **Unconfirmed** — transport hello-world status not yet verified with M. | Confirm transport works laptop↔laptop; live negotiation render **Aug 1** |
 | **Nishi** (Data) | Fixtures + eval harness | Personas drafted in `DEMO.md` | Deterministic fixtures load + converge **Jul 29** |
 | **Angelina** (PM) | Script, contracts, seams | `DEMO.md` + `CONTRACTS.md` done & pushed | Contracts signed off by all 3 engineers **today** |
 
@@ -33,7 +33,7 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 | Date | Must be true | Owner |
 | --- | --- | --- |
 | **Today Jul 27** | `CONTRACTS.md` signed off by Sanket, M., Nishi. Samhitha starts NPU work on her X Elite. | You + all |
-| **Tue Jul 29** | **NPU hello-world** (tokens on the X Elite NPU) — or CPU fallback called, on evidence. Protocol locked, transport working, fixtures load. | Samhitha / Sanket / M. / Nishi |
+| **Tue Jul 29** | **NPU hello-world** (tokens on the X Elite NPU) — or CPU fallback called, on evidence. Protocol locked, transport confirmed working, fixtures load. | Samhitha / Sanket / M. / Nishi |
 | **Thu Jul 31** | Model answers a structured negotiation prompt on NPU, behind the interface. | Samhitha + Sanket |
 | **Fri–Sat Aug 1–2** | **Two agents (two laptops) converge on a time, end-to-end, live.** Then feature freeze. | Sanket + M. |
 | **Sat Aug 2** | Deterministic scenario runs clean; dashboard legible. | Nishi + you |
@@ -54,5 +54,7 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 ## Open items
 
 - [ ] Confirm `CONTRACTS.md` sign-off from all three engineers (today).
+- [ ] **Verify actual status of each workstream directly with the owner** — this board reflects assignments, not all confirmed progress. Anything not personally confirmed is "unconfirmed," not done.
+- [ ] M.: confirm whether transport hello-world (laptop↔laptop message pass) is actually working or still in progress.
 - [ ] Samhitha: which small LLM from AI Hub runs on the X Elite? (verify against current docs)
 - [ ] Verify venue network assumptions for the multi-device transport.
