@@ -45,7 +45,7 @@
           { "day": "thursday",  "start": "09:00", "end": "10:00", "label": "Team standup" },
           { "day": "thursday",  "start": "15:00", "end": "16:30", "label": "Sprint retrospective" },
           { "day": "friday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
-          { "day": "friday",    "start": "19:30", "end": "21:00", "label": "Client call — blocks 7:30 PM onward" }
+          { "day": "friday",    "start": "19:30", "end": "21:00", "label": "Client call - blocks 7:30 PM onward" }
         ]
       }
     },
@@ -78,7 +78,7 @@
           { "day": "thursday",  "start": "09:00", "end": "10:00", "label": "Team standup" },
           { "day": "thursday",  "start": "17:00", "end": "18:30", "label": "Gym" },
           { "day": "friday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
-          { "day": "friday",    "start": "17:00", "end": "18:30", "label": "Gym — blocks before 6:30 PM" }
+          { "day": "friday",    "start": "17:00", "end": "18:30", "label": "Gym - blocks before 6:30 PM" }
         ]
       }
     },
@@ -110,7 +110,7 @@
           { "day": "wednesday", "start": "11:00", "end": "12:00", "label": "Sprint planning" },
           { "day": "thursday",  "start": "09:00", "end": "10:00", "label": "Team standup" },
           { "day": "friday",    "start": "09:00", "end": "10:00", "label": "Team standup" },
-          { "day": "friday",    "start": "19:30", "end": "21:00", "label": "Family call — blocks 7:30 PM onward" }
+          { "day": "friday",    "start": "19:30", "end": "21:00", "label": "Family call - blocks 7:30 PM onward" }
         ]
       }
     }
@@ -133,7 +133,7 @@
       "end_time": "19:30",
       "duration_minutes": 60,
       "label": "Friday 6:30 PM",
-      "availability_notes": "All 3 participants free — boundary touches are not conflicts"
+      "availability_notes": "All 3 participants free - boundary touches are not conflicts"
     },
     {
       "id": "friday_1900",
