@@ -24,9 +24,9 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 | --- | --- | --- | --- |
 | **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Unconfirmed** — hardware confusion cleared, but progress not verified | NPU hello-world **Jul 29** (or CPU fallback, on evidence) |
 | **Sanket** (SWE-2) | Protocol + negotiation loop | **Draft only** — spec codified in `CONTRACTS.md` by PM; Sanket to confirm + build | Model answers structured prompt **Jul 29** |
-| **M.** (SWE-3) | Transport + dashboard + app | **Unconfirmed** — transport hello-world status not yet verified with M. | Confirm transport works laptop↔laptop; live negotiation render **Aug 1** |
+| **Mohammad** (SWE-3) | Transport + dashboard + app | **In repo** ✅ — WebSocket relay (`server.py`) + React/Vite dashboard (`convene-dashboard/`) pushed | Render fixture scoring w/ `CONTRACTS.md` field names; wire to live messages **Aug 1** |
 | **Nishi** (Data) | Fixtures + eval harness | **Done (verified in repo)** ✅ — `data/fixtures/scenario_team_dinner.json` + `evals/run_scenario.py` pushed | Reconcile fixture schema with `CONTRACTS.md` (see note) |
-| **Angelina** (PM) | Script, contracts, seams | **`DEMO.md` + `CONTRACTS.md` written & pushed** ✅ (verified) | Contracts signed off by all 3 engineers **today** |
+| **Angelina** (PM) | Script, contracts, seams | **`DEMO.md` + `CONTRACTS.md` v2 + `PROTOCOL.md` written & pushed** ✅. **Contract signed off by the team** ✅ | Reconcile `DEMO.md` to fixture; chase hardware eligibility |
 
 ---
 
@@ -34,7 +34,7 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 
 | Date | Must be true | Owner |
 | --- | --- | --- |
-| **Today Jul 27** | `CONTRACTS.md` signed off by Sanket, M., Nishi. Samhitha starts NPU work on her X Elite. | You + all |
+| **Today Jul 27** | ✅ `CONTRACTS.md` signed off by the team. Samhitha starts NPU work on her X Elite. | You + all |
 | **Tue Jul 29** | **NPU hello-world** (tokens on the X Elite NPU) — or CPU fallback called, on evidence. Protocol locked, transport confirmed working, fixtures load. | Samhitha / Sanket / M. / Nishi |
 | **Thu Jul 31** | Model answers a structured negotiation prompt on NPU, behind the interface. | Samhitha + Sanket |
 | **Fri–Sat Aug 1–2** | **Two agents (two laptops) converge on a time, end-to-end, live.** Then feature freeze. | Sanket + M. |
@@ -55,9 +55,10 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 
 ## Open items
 
-- [ ] Confirm `CONTRACTS.md` sign-off from all three engineers (today).
-- [ ] **`CONTRACTS.md` v2 now matches Nishi's shipped fixture** (schema reconciled — Sanket builds against this). **Remaining decision for you:** the fixture is 3-participant / Friday / time-only, but `DEMO.md` still says 2-participant / "dinner this week" / Thursday-Italian. Pick one (recommend adopting Nishi's shape, treat venue/cuisine as Phase 2) and update `DEMO.md` to match.
-- [ ] **Verify actual status of each workstream directly with the owner** — this board reflects assignments, not all confirmed progress. Anything not personally confirmed is "unconfirmed," not done.
-- [ ] M.: confirm whether transport hello-world (laptop↔laptop message pass) is actually working or still in progress.
-- [ ] Samhitha: which small LLM from AI Hub runs on the X Elite? (verify against current docs)
+- [x] **`CONTRACTS.md` v2 signed off by the team** ✅ — everyone builds to this shape; changes go through the contract, not private code.
+- [ ] **Reconcile `DEMO.md` to the signed contract:** fixture is 3-participant / Friday / time-only, but `DEMO.md` still says 2-participant / "dinner this week" / Thursday-Italian. Pick one (recommend adopting Nishi's shape, treat venue/cuisine as Phase 2) and update `DEMO.md`.
+- [ ] **Verify actual status of each workstream directly with the owner** — this board reflects assignments, not all confirmed progress.
+- [x] Mohammad: transport + dashboard pushed to the repo ✅ (`server.py` WebSocket relay + `convene-dashboard/`).
+- [ ] Samhitha: license-check the model (prefer Apache-2.0) + which small LLM from AI Hub runs on the X Elite.
+- [ ] **Hardware eligibility:** confirm with organizers whether Qualcomm-issued X Elite laptops are allowed (no Qualcomm IT devices / internal tooling rule).
 - [ ] Verify venue network assumptions for the multi-device transport.
