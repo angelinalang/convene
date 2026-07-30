@@ -22,7 +22,7 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 
 | Owner | Workstream | Status | Next checkpoint |
 | --- | --- | --- | --- |
-| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Unconfirmed** — hardware confusion cleared, but progress not verified | NPU hello-world **Jul 29** (or CPU fallback, on evidence) |
+| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Done** ✅ — NPU hello-world confirmed: `npu-inference/generate.py` generates real tokens via ONNX Runtime QNN EP (Hexagon HTP) on the X Elite, with a working CPU fallback model + path when QNN is unavailable | Wire `generate()` behind `CONTRACTS.md` interface for SWE-2's negotiation prompt **Jul 31** |
 | **Sanket** (SWE-2) | Protocol + negotiation loop | **Draft only** — spec codified in `CONTRACTS.md` by PM; Sanket to confirm + build | Model answers structured prompt **Jul 29** |
 | **Mohammad** (SWE-3) | Transport + dashboard + app | **In repo** ✅ — WebSocket relay (`server.py`) + React/Vite dashboard (`convene-dashboard/`) pushed | Render fixture scoring w/ `CONTRACTS.md` field names; wire to live messages **Aug 1** |
 | **Nishi** (Data) | Fixtures + eval harness | **Done (verified in repo)** ✅ — `data/fixtures/scenario_team_dinner.json` + `evals/run_scenario.py` pushed | Reconcile fixture schema with `CONTRACTS.md` (see note) |
@@ -59,6 +59,6 @@ Non-negotiable core still on track: **two devices, on-device inference, converge
 - [ ] **Reconcile `DEMO.md` to the signed contract:** fixture is 3-participant / Friday / time-only, but `DEMO.md` still says 2-participant / "dinner this week" / Thursday-Italian. Pick one (recommend adopting Nishi's shape, treat venue/cuisine as Phase 2) and update `DEMO.md`.
 - [ ] **Verify actual status of each workstream directly with the owner** — this board reflects assignments, not all confirmed progress.
 - [x] Mohammad: transport + dashboard pushed to the repo ✅ (`server.py` WebSocket relay + `convene-dashboard/`).
-- [ ] Samhitha: license-check the model (prefer Apache-2.0) + which small LLM from AI Hub runs on the X Elite.
+- [x] Samhitha: license-checked + picked models — both `llmware/qwen2.5-1.5b-instruct-onnx-qnn` (NPU, QNN-precompiled) and `llmware/tiny-llama-chat-onnx` (CPU fallback) are Apache-2.0. NPU hello-world confirmed on the X Elite Hexagon HTP via `npu-inference/generate.py`; see `npu-inference/README.md` for the NPU-vs-CPU fallback decision and setup steps.
 - [ ] **Hardware eligibility:** confirm with organizers whether Qualcomm-issued X Elite laptops are allowed (no Qualcomm IT devices / internal tooling rule).
 - [ ] Verify venue network assumptions for the multi-device transport.
