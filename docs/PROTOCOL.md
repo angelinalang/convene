@@ -1,17 +1,18 @@
 # Convene — Negotiation Protocol Spec
 
-> **DRAFT for Sanket (SWE-2) to review and own.** Phase 0 deliverable. Grounded in
+> **Owned by Sanket (SWE-2).** Phase 0 deliverable. Grounded in
 > `docs/CONTRACTS.md` (v2), `data/fixtures/scenario_team_dinner.json`, and `evals/run_scenario.py`.
 > Field names, payload shapes, and scoring math match CONTRACTS.md exactly — do not diverge without PM + all-engineer sign-off. Model-agnostic: assume a model sits behind an interface; the protocol does not couple to NPU/CPU.
+> Open questions from the original draft are resolved in **§8 Decisions log**.
 
 ---
 
 ## 1. Roles
 
-- **Coordinator** — one agent (any device, or a simulated agent on the PC). Announces the shared candidate slots, collects derived availability, runs the consensus scoring pass, and broadcasts the result. Never sees a raw calendar.
+- **Coordinator** — a fixed/simulated agent on the PC (per ROADMAP's "demo on 2 devices, 3rd simulated"). Announces the shared candidate slots, collects derived availability, runs the consensus scoring pass, and broadcasts the result. Never sees a raw calendar. No runtime election in v1 — the coordinator role is assigned, not negotiated.
 - **Participant** — one agent per owner's device. Loads *only its own* fixture, derives its availability against the shared slots locally, and emits derived data only.
 
-One device may play both roles. Every message rides M.'s envelope: `{ type, from, session_id, payload }`.
+One device may play both roles. Every message rides M.'s envelope: `{ type, from, session_id, payload }`. The coordinator mints `session_id` when it sends `plan_request`; every reply in that negotiation echoes it unchanged.
 
 ---
 
@@ -36,7 +37,7 @@ Coordinator                     Participant devices (001, 002, 003)
 
 1. Coordinator broadcasts **plan_request** with the shared candidate slot ids.
 2. Each device computes, locally, per-slot availability + its `time_scores`, and replies with one **availability** message.
-3. Coordinator waits for all expected devices, runs the consensus rule (§5) once, then broadcasts **consensus**.
+3. Coordinator collects `availability` messages per its configured quorum policy (§7 — default: waits for all expected devices), runs the consensus rule (§5) once, then broadcasts **consensus**.
 
 ---
 
@@ -84,6 +85,8 @@ For each candidate, across all `total` participants (`available_count` = devices
 
 Weights come from the fixture's `scoring_weights` (`availability` 0.6, `time_preference` 0.4). **Winner = highest `final_score`.** Reported values are rounded to 2 decimals.
 
+**Tie-break:** if two or more candidates share the top `final_score`, the winner is the first such candidate in the coordinator's `candidates` list order (i.e. `sorted(scored, key=final_score, reverse=True)[0]`, stable sort) — matches `run_scenario.py` exactly. The fixture has a unique max, so this never fires in the demo; it exists for the general N-candidate case.
+
 Reproduces the fixture's `expected_scores` — winner **`friday_1830`** (3/3 available, avail 10.0, pref 9.67, final **9.87**). This is the pass condition.
 
 | Slot | Avail | Avail score | Pref score | Final |
@@ -101,20 +104,33 @@ Reproduces the fixture's `expected_scores` — winner **`friday_1830`** (3/3 ava
 
 ---
 
-## 7. Rounds & termination
+## 7. Rounds, quorum & termination
 
 **Demo:** a **single scoring pass**. The protocol terminates when the coordinator has one `availability` per expected device, scores once, and broadcasts `consensus`. No re-bidding.
+
+**Quorum policy — chosen per session, not hardcoded:** the coordinator is configured with one of the following before `plan_request` goes out. All three use the same message types; only the coordinator's wait behavior changes.
+
+| Policy | Behavior | When to use |
+|---|---|---|
+| `wait_all` (default) | Waits for *all* expected devices, no timeout. Deterministic. | Rehearsed demo on a controlled network — this is the mode the fixture/eval assumes. |
+| `timeout_partial` | Waits up to `T` seconds; scores on whichever `availability` messages arrived (`total` = devices that responded, not all expected). | Live/venue WiFi where a dropped device shouldn't hang the whole negotiation. |
+| `timeout_safe_mode` | Waits up to `T` seconds; on timeout, abandons the live pass and triggers the Phase 3 "demo safe mode" replay (`DEMO.md`) instead of scoring partial data. | On-stage fallback if live inference/transport misbehaves. |
+
+`T` and the policy are session config, not part of the wire messages — a device can't tell from `plan_request` which policy is active. Default to `wait_all` unless the deployment context (rehearsal vs. stage vs. flaky network) calls for one of the others.
 
 **Multi-round extension (future):** if no slot clears a quality threshold (e.g. no slot ≥ N/total available, or top `final_score` below a floor), the coordinator issues a new `plan_request` with a revised candidate set — devices re-derive and re-emit. Same message types, looped. Out of scope for the vertical slice.
 
 ---
 
-## 8. Open questions for Sanket
+## 8. Decisions log
 
-1. **Coordinator election** — who is coordinator in the demo? Assumed: a fixed/simulated agent on the PC (per ROADMAP's "demo on 2 devices, 3rd simulated").
-2. **Quorum / timeouts** — assumed the coordinator waits for *all* expected devices with no timeout (deterministic demo). Live system needs a wait policy and a partial-quorum rule.
-3. **`session_id` origin** — assumed the coordinator mints it in `plan_request` and all replies echo it.
-4. **Tie-break** — spec follows `sorted(..., reverse=True)` (first of the highest `final_score` wins). Fixture has a unique max, so unspecified for ties — confirm desired tie-break.
-5. **Candidate authorship** — assumed candidate slots are part of the shared scenario (known to all), coordinator only references ids. Confirm devices never propose slots in v1.
-6. **`agreed_by` semantics** — assumed = all devices that responded (participation), not an explicit accept vote. Confirm whether a final accept round is wanted.
-7. **Scope** — time-only per Nishi's fixture; venue/cuisine deferred to Phase 2 (pending PM's open decision in CONTRACTS.md).
+Resolved open questions from the original draft. Changes to any of these go through PM + all-engineer sign-off, same as CONTRACTS.md.
+
+1. **Coordinator election** — fixed/simulated agent on the PC (ROADMAP's "demo on 2 devices, 3rd simulated"). No runtime election in v1; role is assigned ahead of time, not negotiated between devices.
+2. **Quorum / timeouts** — no single fixed policy. Coordinator picks `wait_all` / `timeout_partial` / `timeout_safe_mode` per session per §7, based on network conditions (rehearsal vs. stage vs. flaky venue WiFi). Demo defaults to `wait_all`.
+3. **`session_id` origin** — coordinator mints it in `plan_request`; all replies echo it unchanged.
+4. **Tie-break** — first candidate at the top `final_score`, in `candidates` list order (stable sort, matches `sorted(..., reverse=True)` in `run_scenario.py`). Fixture has a unique max so this never fires in the demo; defined for the general N-candidate case.
+5. **Candidate authorship** — candidate slots are part of the shared scenario (known to all devices ahead of time); the coordinator only references ids in `plan_request`. Devices never propose slots in v1.
+6. **`agreed_by` semantics** — participation, not an explicit accept vote: `agreed_by` = every device that sent an `availability` message for that session. No additional accept round after `consensus` is broadcast.
+7. **Scope** — time-only per Nishi's fixture; venue/cuisine deferred to Phase 2 (pending PM's decision in CONTRACTS.md).
+
