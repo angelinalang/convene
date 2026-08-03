@@ -1,47 +1,45 @@
 # Convene — Status Snapshot
 
-**As of:** Jul 27, 2026 · **Owner:** Angelina (PM) · Updated each standup.
+**As of:** Aug 3, 2026 · **Owner:** Angelina (PM) · Updated each standup.
 Companion to `ROADMAP.md`. This is the "where we actually are" doc; the roadmap is the plan.
 
 ---
 
 ## TL;DR
 
-Phase 0 ran ~4 days long — **we are in recovery.** We're folding the rest of Phase 0 and the Phase 1 vertical slice into one compressed push. Two reframes turned the biggest scare into a non-issue:
+**⏰ Submission: Friday Aug 7, 12:00pm.** ~4 working days left.
 
-- **NPU was never a hardware blocker.** We have **Snapdragon X Elite laptops** on our desks — the NPU is here now. The confusion was logistics ("we don't have the devices"), but the important device was already in hand. **NPU work starts now.**
-- **Aug 3 equipment handout = the *mobile* device only.** We build **laptop-to-laptop**, so the mobile unit is a swap-in for the second peer at the end — not a dependency. The demo works even if it never arrives.
+**Reality check (verified against the git tree Aug 3):** the **negotiation agent does not exist yet.** We have specs (`PROTOCOL.md`/`CONTRACTS.md` v3), a transport relay (`server.py`), an offline scorer (`run_scenario.py`), fixtures, and NPU hello-world (on an unmerged branch) — but **no code that loads a fixture, votes per round, and reaches consensus over the wire.** The Aug 1 laptop-to-laptop vertical slice **did not land** — it couldn't have, there's no agent to run it.
 
-Non-negotiable core still on track: **two devices, on-device inference, converge on a plan, live.**
+Consequence: building the agent is **Phase-1 vertical-slice work, and it is now the critical path.** Everything else (mobile swap, telemetry, polish, calendar export) is downstream of the agent existing and two peers reaching consensus.
+
+Non-negotiable core, still the target: **two peers, on-device inference, converge on a plan, live** — but we must first *build the thing that converges.*
 
 ---
 
 ## Where each workstream stands
 
-> **Verified vs. unconfirmed:** Only the PM docs (`DEMO.md`, `CONTRACTS.md`) are confirmed done — we wrote them. Everything else below reflects *assignments and drafts*, not confirmed engineering progress. Statuses marked **Unconfirmed / Draft only** need verifying directly with the owner (see open items). Pending team standup updates.
+> **Verified against the git tree on Aug 3** — not self-reported. "In repo" means the code is on a branch I inspected; "spec only" means a design doc exists but no implementation.
 
 | Owner | Workstream | Status | Next checkpoint |
 | --- | --- | --- | --- |
-| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Unconfirmed** — hardware confusion cleared, but progress not verified | NPU hello-world **Jul 29** (or CPU fallback, on evidence) |
-| **Sanket** (SWE-2) | Protocol + negotiation loop | **Draft only** — spec codified in `CONTRACTS.md` by PM; Sanket to confirm + build | Model answers structured prompt **Jul 29** |
-| **Mohammad** (SWE-3) | Transport + dashboard + app | **In repo** ✅ — WebSocket relay (`server.py`) + React/Vite dashboard (`convene-dashboard/`) pushed | Render fixture scoring w/ `CONTRACTS.md` field names; wire to live messages **Aug 1** |
-| **Nishi** (Data) | Fixtures + eval harness | **Done (verified in repo)** ✅ — `data/fixtures/scenario_team_dinner.json` + `evals/run_scenario.py` pushed | Reconcile fixture schema with `CONTRACTS.md` (see note) |
-| **Angelina** (PM) | Script, contracts, seams | **`DEMO.md` + `CONTRACTS.md` v2 + `PROTOCOL.md` written & pushed** ✅. **Contract signed off by the team** ✅ | Reconcile `DEMO.md` to fixture; chase hardware eligibility |
+| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **On a branch, unmerged** — `npu-inference/` (`download_models.py`, `generate.py`) lives on `swe1/npu-hello-world`, **not on main** | Merge to main; run inference on the mobile device |
+| **Sanket** (SWE-2) | Protocol + negotiation agent | **⚠️ SPEC ONLY — no agent code exists.** `PROTOCOL.md`/`CONTRACTS.md` v3 written & owned, but zero implementation in any branch | **Build the agent**: two peers reach unanimous consensus on `friday_1830` over `server.py` |
+| **Mohammad** (SWE-3) | Transport + dashboard + app | **Partial in repo** — `server.py` WebSocket relay (dumb broadcast) + React/Vite dashboard scaffold on main. Not yet wired to real negotiation messages | Render round-by-round votes + `consensus_type`; preference tab |
+| **Nishi** (Data) | Fixtures + eval harness | **Done (verified in repo)** ✅ — fixture + `run_scenario.py` (offline scorer, not the live agent) | Demo-safe replay; calendar invite export; eval passes on mobile |
+| **Angelina** (PM) | Script, contracts, seams | **`CONTRACTS.md`/`PROTOCOL.md` v3 (Sanket) + meeting notes on main** ✅ | Reconcile `DEMO.md`/`STATUS.md` to v3; chase hardware eligibility |
 
 ---
 
-## Revised deadlines (compressed)
+## Revised deadlines (Aug 3 → Aug 7, 12pm submission)
 
 | Date | Must be true | Owner |
 | --- | --- | --- |
-| **Today Jul 27** | ✅ `CONTRACTS.md` signed off by the team. Samhitha starts NPU work on her X Elite. | You + all |
-| **Tue Jul 29** | **NPU hello-world** (tokens on the X Elite NPU) — or CPU fallback called, on evidence. Protocol locked, transport confirmed working, fixtures load. | Samhitha / Sanket / M. / Nishi |
-| **Thu Jul 31** | Model answers a structured negotiation prompt on NPU, behind the interface. | Samhitha + Sanket |
-| **Fri–Sat Aug 1–2** | **Two agents (two laptops) converge on a time, end-to-end, live.** Then feature freeze. | Sanket + M. |
-| **Sat Aug 2** | Deterministic scenario runs clean; dashboard legible. | Nishi + you |
-| **Aug 3** | Equipment handout — swap mobile Snapdragon in as second peer + confirm; else demo laptop-to-laptop. | Samhitha + M. |
-| **Aug 3–4** | Rehearse (protect this), backup video, demo-safe mode. | All |
-| **Aug 4–5** | Code freeze, final rehearsal, submit. | All |
+| **Mon Aug 4** | **Negotiation agent exists**: two peers (laptops OK) reach unanimous consensus on `friday_1830` over `server.py`. NPU branch merged to main. | Sanket (critical path) / Samhitha |
+| **Tue Aug 5** | Dashboard renders live round-by-round votes + consensus. On-device inference in the loop. Mobile device swapped in as 2nd peer (stretch — laptop-to-laptop is the baseline). | Mohammad + Sanket + Samhitha |
+| **Wed Aug 6** | Full happy path clean: consensus → calendar invite export. Demo-safe replay works. **Thursday-EOD "everything works" gate** — beyond here, freeze. | Nishi + all |
+| **Thu Aug 6 EOD** | Feature freeze. Timed dry runs on real devices. Backup video recorded. | All |
+| **Fri Aug 7 AM** | Final rehearsal, submission materials, **submit before 12:00pm.** No debugging — freeze holds. | All |
 
 ---
 
