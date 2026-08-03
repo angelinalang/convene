@@ -3,14 +3,14 @@
 > **Owned by Sanket (SWE-2).** Phase 0 deliverable. Grounded in
 > `docs/CONTRACTS.md` (v2), `data/fixtures/scenario_team_dinner.json`, and `evals/run_scenario.py`.
 > Field names, payload shapes, and scoring math match CONTRACTS.md exactly — do not diverge without PM + all-engineer sign-off. Model-agnostic: assume a model sits behind an interface; the protocol does not couple to NPU/CPU.
-> Open questions from the original draft are resolved in **§8 Decisions log**.
+> **v3:** reworked from a coordinator-decides model to peer consensus, per Aaqel's review — see **§8 Decisions log** item 8.
 
 ---
 
 ## 1. Roles
 
-- **Coordinator** — a fixed/simulated agent on the PC (per ROADMAP's "demo on 2 devices, 3rd simulated"). Announces the shared candidate slots, collects derived availability, runs the consensus scoring pass, and broadcasts the result. Never sees a raw calendar. No runtime election in v1 — the coordinator role is assigned, not negotiated.
-- **Participant** — one agent per owner's device. Loads *only its own* fixture, derives its availability against the shared slots locally, and emits derived data only.
+- **Coordinator** — a fixed/simulated agent on the PC (per ROADMAP's "demo on 2 devices, 3rd simulated"). Announces the shared candidate slots, proposes them one at a time, tallies each round's votes, and declares the result. **Never sees a raw calendar, and cannot override a vote** — it routes and tallies, it does not decide. No runtime election in v1 — the coordinator role is assigned, not negotiated.
+- **Participant** — one agent per owner's device. Loads *only its own* fixture. On each proposed candidate, checks its own local availability and votes `agree` or `disagree` — the decision never leaves the device unverified; only the vote does.
 
 One device may play both roles. Every message rides M.'s envelope: `{ type, from, session_id, payload }`. The coordinator mints `session_id` when it sends `plan_request`; every reply in that negotiation echoes it unchanged.
 
@@ -21,116 +21,139 @@ One device may play both roles. Every message rides M.'s envelope: `{ type, from
 ```
 Coordinator                     Participant devices (001, 002, 003)
     |                                        |
-    |---- plan_request (candidates) -------->|   (broadcast to all)
+    |---- plan_request (candidates) -------->|   (broadcast to all, once)
     |                                        |
-    |                                        |-- derive availability + time_scores LOCALLY
-    |                                        |   (raw busy_blocks never leave device)
+    |==== round 1: propose candidate[0] ====>|   (broadcast)
+    |                                        |-- check own availability LOCALLY
+    |                                        |   (acceptability matrix, §4)
+    |<------------- vote (agree/disagree) ---|   (one per device)
+    |<------------- vote (agree/disagree) ---|
+    |<------------- vote (agree/disagree) ---|
+    |-- unanimous? no -> next round ---------|
     |                                        |
-    |<---------- availability ---------------|   (one per device)
-    |<---------- availability ---------------|
-    |<---------- availability ---------------|
-    |                                        |
-    |-- score all candidates (single pass) --|
+    |==== round 2: propose candidate[1] ====>|   (broadcast)
+    |                                        |-- check own availability LOCALLY
+    |<------------- vote (agree/disagree) ---|
+    |<------------- vote (agree/disagree) ---|
+    |<------------- vote (agree/disagree) ---|
+    |-- unanimous? yes ----------------------|
     |                                        |
     |------------- consensus --------------->|   (broadcast winner to all)
 ```
 
-1. Coordinator broadcasts **plan_request** with the shared candidate slot ids.
-2. Each device computes, locally, per-slot availability + its `time_scores`, and replies with one **availability** message.
-3. Coordinator collects `availability` messages per its configured quorum policy (§7 — default: waits for all expected devices), runs the consensus rule (§5) once, then broadcasts **consensus**.
+1. Coordinator broadcasts **plan_request** once, announcing the shared candidate slot ids.
+2. For each candidate, in order, the coordinator broadcasts **propose**. Each device checks *that one candidate* against its own acceptability matrix (§4) and replies with one **vote** (`agree` / `disagree` + its `time_score` for that candidate).
+3. If a round's votes are unanimous `agree` (per the active quorum policy, §7), that candidate is the **true consensus** — the coordinator stops and broadcasts **consensus** (`consensus_type: "unanimous"`).
+4. If no candidate reaches unanimity after all candidates have been proposed, the coordinator declares the best-effort **compromise** (§5) and broadcasts **consensus** (`consensus_type: "compromise"`).
+
+The coordinator's only judgment call is *which candidate to propose next* (candidate list order, known to all — §8.5) and *whether a round was unanimous* (a fact it tallies, not an opinion). It never scores or ranks candidates on participants' behalf in the normal path.
 
 ---
 
 ## 3. Message definitions
 
-Envelope (unchanged, from CONTRACTS.md §3): `{ "type": "plan_request | availability | consensus", "from": "device_id", "session_id": "string", "payload": { ... } }`
+Envelope (unchanged, from CONTRACTS.md §3): `{ "type": "plan_request | propose | vote | consensus", "from": "device_id", "session_id": "string", "payload": { ... } }`
 
-**plan_request** — coordinator → all devices
+**plan_request** — coordinator → all devices, once
 ```json
 { "event_type": "dinner", "request": "Plan a team dinner this Friday evening.",
   "candidates": ["friday_1800", "friday_1830", "friday_1900", "friday_1930"] }
 ```
 
-**availability** — each device → coordinator (derived locally; **NO** busy_blocks)
+**propose** — coordinator → all devices, once per round
 ```json
-{ "device_id": "device_002",
-  "available":   { "friday_1800": false, "friday_1830": true, "friday_1900": true, "friday_1930": true },
-  "time_scores": { "friday_1800": 4,     "friday_1830": 10,   "friday_1900": 9,    "friday_1930": 8 } }
+{ "candidate_id": "friday_1830", "round": 2 }
 ```
 
-**consensus** — coordinator → all devices, once scoring completes
+**vote** — each device → coordinator, once per round (derived locally; **NO** busy_blocks)
+```json
+{ "device_id": "device_002", "candidate_id": "friday_1830", "round": 2,
+  "decision": "agree", "time_score": 10 }
+```
+
+**consensus** — coordinator → all devices, once a round is unanimous or all candidates are exhausted
 ```json
 { "winner": "friday_1830", "label": "Friday 6:30 PM", "date": "2026-08-07", "start_time": "18:30",
-  "final_score": 9.87, "availability_count": 3, "agreed_by": ["device_001", "device_002", "device_003"] }
+  "consensus_type": "unanimous", "final_score": 9.87, "availability_count": 3,
+  "agreed_by": ["device_001", "device_002", "device_003"] }
 ```
+`consensus_type` is `"unanimous"` (every device voted `agree` in that round) or `"compromise"` (no candidate reached unanimity — §5). `final_score` / `availability_count` are reported for dashboard/CONTRACTS.md compatibility but, on the unanimous path, are a description of the agreed round, not the mechanism that picked it.
 
 ---
 
-## 4. Local availability derivation (on-device, before emitting)
+## 4. Local availability derivation (on-device, per round — the acceptability matrix)
 
-For each candidate slot, a device is **available** unless one of its own busy blocks strictly overlaps:
+Each device's vote is gated by one hard, local cutoff — its **acceptability matrix**: it votes `agree` on the proposed candidate iff it has no conflicting busy block. It votes `disagree` otherwise. (Preference — `time_score` — rides along on every vote for scoring/telemetry, but is not itself part of the agree/disagree cutoff; see §8.9.)
+
 ```
 conflict  ⇔  block_day == slot_day  AND  busy_start < slot_end  AND  busy_end > slot_start
 ```
-Boundary touches are **not** conflicts (e.g. gym `17:00–18:30` vs slot `18:30–19:30` → available). `slot_day` resolves the block's day-of-week label against the slot's `date`. Times compare as minutes-since-midnight. Only the resulting `available` map + `time_scores` go on the wire.
+Boundary touches are **not** conflicts (e.g. gym `17:00–18:30` vs slot `18:30–19:30` → available → agree). `slot_day` resolves the block's day-of-week label against the slot's `date`. Times compare as minutes-since-midnight. This check runs fresh for each round's proposed candidate — a device never precomputes or discloses its full availability map up front.
 
 ---
 
-## 5. Consensus rule (matches `run_scenario.py` exactly)
+## 5. Consensus rule (matches `run_scenario.py`'s formula, applied per-round)
 
-For each candidate, across all `total` participants (`available_count` = devices reporting `available[slot] == true`):
-- `availability_score = (available_count / total) * 10`
-- `preference_score   = mean(time_scores[slot] of available participants)`  (`0.0` if none available)
-- `final_score        = 0.6 * availability_score + 0.4 * preference_score`
+**True consensus (normal path):** a round is unanimous when every expected device's vote for that round is `decision: "agree"`. The coordinator tallies this — it is a fact about the votes, not a score it computes to pick a winner. When a round is unanimous:
+- `availability_score = 10.0` (by construction — everyone agreed)
+- `preference_score = mean(time_score of all devices in that round)`
+- `final_score = 0.6 * availability_score + 0.4 * preference_score`
 
-Weights come from the fixture's `scoring_weights` (`availability` 0.6, `time_preference` 0.4). **Winner = highest `final_score`.** Reported values are rounded to 2 decimals.
+These numbers are *reported* alongside the winner (for the dashboard and CONTRACTS.md compatibility) — the winner itself was decided by unanimity, not by this formula.
 
-**Tie-break:** if two or more candidates share the top `final_score`, the winner is the first such candidate in the coordinator's `candidates` list order (i.e. `sorted(scored, key=final_score, reverse=True)[0]`, stable sort) — matches `run_scenario.py` exactly. The fixture has a unique max, so this never fires in the demo; it exists for the general N-candidate case.
+**Compromise (fallback):** if every candidate has been proposed and none reached unanimity, the coordinator declares the best-effort pick across all rounds tried, ranked by:
+1. Highest `availability_count` (agree-votes) — favor whoever most people could actually make;
+2. then highest `final_score` (same formula as above, computed per §8.4's stable-sort tie-break: first-highest in candidate list order);
+3. then original candidate order.
 
-Reproduces the fixture's `expected_scores` — winner **`friday_1830`** (3/3 available, avail 10.0, pref 9.67, final **9.87**). This is the pass condition.
+A compromise is reported with `consensus_type: "compromise"` — it is never confused with a true unanimous consensus on the wire or in the dashboard.
 
-| Slot | Avail | Avail score | Pref score | Final |
-|------|:-----:|:-----------:|:----------:|:-----:|
-| friday_1800 | 2/3 | 6.67 | 9.50 | 7.80 |
-| **friday_1830** | **3/3** | **10.00** | **9.67** | **9.87** ← winner |
-| friday_1900 | 1/3 | 3.33 | 9.00 | 5.60 |
-| friday_1930 | 1/3 | 3.33 | 8.00 | 5.20 |
+Reproduces the fixture's `expected_scores` — round 2 (`friday_1830`) is unanimous (3/3 agree, avail 10.0, pref 9.67, final **9.87**), so the demo always resolves via true consensus, never the compromise fallback. This is the pass condition.
+
+| Round | Slot | Agree | Avail score | Pref score | Final |
+|:-:|------|:-----:|:-----------:|:----------:|:-----:|
+| 1 | friday_1800 | 2/3 (Jordan disagrees) | — | — | not unanimous |
+| **2** | **friday_1830** | **3/3** | **10.00** | **9.67** | **9.87** ← unanimous consensus |
+
+(Rounds 3–4, `friday_1900`/`friday_1930`, never run — negotiation stops at the first unanimous round.)
 
 ---
 
 ## 6. Privacy boundary (the whole pitch — non-negotiable)
 
-`calendar.busy_blocks` **never leave the device**. Each device loads its own fixture, derives §4 locally, and emits only the `available` map + `time_scores`. The coordinator scores on those derived values and never sees a busy block. (`run_scenario.py` reads all calendars from one file — correct for an offline eval, but the live system keeps raw calendars on-device.)
+`calendar.busy_blocks` **never leave the device**. Each device loads its own fixture, checks §4 locally per proposed candidate, and emits only one `agree`/`disagree` decision + its `time_score` for *that* candidate — never a precomputed map for every slot. The coordinator tallies votes and never sees a busy block, and (unlike a coordinator-scores-everything design) never sees more than one candidate's worth of preference data per round. (`run_scenario.py` reads all calendars from one file — correct for an offline eval, but the live system keeps raw calendars on-device.)
 
 ---
 
 ## 7. Rounds, quorum & termination
 
-**Demo:** a **single scoring pass**. The protocol terminates when the coordinator has one `availability` per expected device, scores once, and broadcasts `consensus`. No re-bidding.
+**Demo:** the coordinator proposes candidates in order until a round is unanimous (true consensus) or all candidates are exhausted (compromise, §5). No re-bidding on a candidate once voted.
 
-**Quorum policy — chosen per session, not hardcoded:** the coordinator is configured with one of the following before `plan_request` goes out. All three use the same message types; only the coordinator's wait behavior changes.
+**Quorum policy — chosen per session, not hardcoded, applies within each round's vote collection:** the coordinator is configured with one of the following before `plan_request` goes out.
 
 | Policy | Behavior | When to use |
 |---|---|---|
-| `wait_all` (default) | Waits for *all* expected devices, no timeout. Deterministic. | Rehearsed demo on a controlled network — this is the mode the fixture/eval assumes. |
-| `timeout_partial` | Waits up to `T` seconds; scores on whichever `availability` messages arrived (`total` = devices that responded, not all expected). | Live/venue WiFi where a dropped device shouldn't hang the whole negotiation. |
-| `timeout_safe_mode` | Waits up to `T` seconds; on timeout, abandons the live pass and triggers the Phase 3 "demo safe mode" replay (`DEMO.md`) instead of scoring partial data. | On-stage fallback if live inference/transport misbehaves. |
+| `wait_all` (default) | Waits for *all* expected devices to vote, no timeout. Deterministic. A round can only be unanimous under this policy — every expected device's vote is counted. | Rehearsed demo on a controlled network — this is the mode the fixture/eval assumes. |
+| `timeout_partial` | Waits up to `T` seconds per round; tallies whichever votes arrived. A round with missing votes can **never** be reported as unanimous (unanimity requires all *expected* devices, not all *responding* devices) — it just doesn't block the negotiation on a dropped device. | Live/venue WiFi where a dropped device shouldn't hang the whole negotiation. |
+| `timeout_safe_mode` | Waits up to `T` seconds per round; on timeout, abandons the live negotiation and triggers the Phase 3 "demo safe mode" replay (`DEMO.md`) instead of continuing with partial votes. | On-stage fallback if live inference/transport misbehaves. |
 
-`T` and the policy are session config, not part of the wire messages — a device can't tell from `plan_request` which policy is active. Default to `wait_all` unless the deployment context (rehearsal vs. stage vs. flaky network) calls for one of the others.
+`T` and the policy are session config, not part of the wire messages. Default to `wait_all` unless the deployment context (rehearsal vs. stage vs. flaky network) calls for one of the others.
 
-**Multi-round extension (future):** if no slot clears a quality threshold (e.g. no slot ≥ N/total available, or top `final_score` below a floor), the coordinator issues a new `plan_request` with a revised candidate set — devices re-derive and re-emit. Same message types, looped. Out of scope for the vertical slice.
+**Multi-round extension (already native to this design):** unlike the old single-pass model, re-proposing is now the normal mechanism, not a future extension — §2 already loops per candidate. A further extension (out of scope for the vertical slice) would let a `disagree` vote carry a counter-proposal instead of just rejecting.
 
 ---
 
 ## 8. Decisions log
 
-Resolved open questions from the original draft. Changes to any of these go through PM + all-engineer sign-off, same as CONTRACTS.md.
+Resolved open questions. Changes to any of these go through PM + all-engineer sign-off, same as CONTRACTS.md.
 
 1. **Coordinator election** — fixed/simulated agent on the PC (ROADMAP's "demo on 2 devices, 3rd simulated"). No runtime election in v1; role is assigned ahead of time, not negotiated between devices.
 2. **Quorum / timeouts** — no single fixed policy. Coordinator picks `wait_all` / `timeout_partial` / `timeout_safe_mode` per session per §7, based on network conditions (rehearsal vs. stage vs. flaky venue WiFi). Demo defaults to `wait_all`.
 3. **`session_id` origin** — coordinator mints it in `plan_request`; all replies echo it unchanged.
-4. **Tie-break** — first candidate at the top `final_score`, in `candidates` list order (stable sort, matches `sorted(..., reverse=True)` in `run_scenario.py`). Fixture has a unique max so this never fires in the demo; defined for the general N-candidate case.
-5. **Candidate authorship** — candidate slots are part of the shared scenario (known to all devices ahead of time); the coordinator only references ids in `plan_request`. Devices never propose slots in v1.
-6. **`agreed_by` semantics** — participation, not an explicit accept vote: `agreed_by` = every device that sent an `availability` message for that session. No additional accept round after `consensus` is broadcast.
+4. **Tie-break** — first candidate at the top `final_score`, in `candidates` list order (stable sort, matches `sorted(..., reverse=True)` in `run_scenario.py`). Used only inside the compromise fallback (§5) now, since the normal path is decided by unanimity, not score.
+5. **Candidate authorship** — candidate slots are part of the shared scenario (known to all devices ahead of time); the coordinator only references ids in `plan_request`/`propose`. Devices never propose slots in v1.
+6. **`agreed_by` semantics** — for a unanimous consensus, `agreed_by` = every device (unanimity means all of them). For a compromise, `agreed_by` = the devices that voted `agree` in that round (not everyone, by definition of "compromise").
 7. **Scope** — time-only per Nishi's fixture; venue/cuisine deferred to Phase 2 (pending PM's decision in CONTRACTS.md).
-
+8. **Coordinator-decides vs. peer consensus** — superseded the v2 model, where the coordinator collected every device's full availability map and computed/declared the winner unilaterally. Aaqel's review: that design moved deciding power from the agents to the coordinator, making it an unaccountable single point of decision rather than a router. v3 (this version) has the coordinator propose one candidate at a time and tally votes; it can declare a round unanimous or exhausted, but it cannot pick a winner participants didn't actually agree to except via the explicitly-labeled compromise fallback.
+9. **Acceptability matrix cutoff** — availability alone is the hard agree/disagree cutoff (§4). `time_score` rides along on every vote (for scoring/telemetry/compromise ranking) but is not itself a threshold a device checks before voting — a device that's available always votes `agree`, regardless of how much it likes the slot. Considered and rejected: gating agreement on `time_score >= own threshold`, which would let a device block consensus on a slot it's free for but doesn't love; kept out for the vertical slice to keep the demo deterministic against the fixture's numbers.
+10. **Exhaustion fallback** — chosen: **aggressive compromise** (best-effort majority pick, §5), not a hard "no consensus" failure. Rationale: the demo must always produce an answer; a stalled negotiation on stage is worse than an honestly-labeled compromise. `consensus_type` distinguishes the two on the wire so the dashboard can visually differentiate "we agreed" from "we settled."

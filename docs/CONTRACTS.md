@@ -2,7 +2,7 @@
 
 **Owner:** Angelina (PM) · **Purpose:** the single source of truth all engineers build against, so integration is *assembly, not renegotiation*.
 
-**v2 (Jul 27):** Aligned to Nishi's shipped fixture + eval harness (`data/fixtures/scenario_team_dinner.json`, `evals/run_scenario.py`), which are real, tested, and deterministic. Sanket builds the agent/protocol against **this** shape. Any change must be agreed by all engineers + PM before editing.
+**v3 (Aug 2):** Reworked to match `PROTOCOL.md` v3's peer-consensus model (Sanket, per Aaqel's review) — the coordinator proposes candidates one at a time and tallies votes; it no longer computes every candidate's score from participants' data and declares a winner unilaterally. Envelope types, payload shapes, and the consensus rule below are updated accordingly. `DEMO.md`/`STATUS.md` still describe the prior v2 single-pass flow and need a follow-up reconciliation pass (tracked as an open item, not done in this edit).
 
 ---
 
@@ -10,13 +10,13 @@
 
 ```
 Nishi's fixture ──load──> Sanket's agent ──messages──> M.'s transport ──render──> M.'s dashboard
-   (per-device            (derives availability,      (envelope shape)      (shows scoring
-    fixture shape)         emits on-wire payloads)                            + winner)
+   (per-device            (checks local availability   (envelope shape)      (shows round-by-round
+    fixture shape)         per round, votes)                                  votes + consensus)
 ```
 
-**Privacy boundary (non-negotiable — this is the whole pitch):** a participant's raw `calendar.busy_blocks` **never leave the device**. Each device loads its own fixture locally, computes its availability against the shared candidate slots, and emits only *derived* data (per-slot availability + `time_scores`). The coordinator scores on those — it never sees a busy block.
+**Privacy boundary (non-negotiable — this is the whole pitch):** a participant's raw `calendar.busy_blocks` **never leave the device**. Each device loads its own fixture locally, and on each proposed candidate checks *that one slot* against its own busy blocks, then emits only one `agree`/`disagree` vote + its `time_score` for that candidate — never a precomputed map for every slot. The coordinator tallies votes — it never sees a busy block, and never aggregates more than one candidate's preference data per round.
 
-> Note: Nishi's `run_scenario.py` reads all participants' calendars from one file — correct for an offline *eval/test*, but the live system must keep raw calendars on-device per the boundary above.
+> Note: Nishi's `run_scenario.py` reads all participants' calendars from one file and scores every candidate up front — correct for an offline *eval/test* of the scoring math, but the live system negotiates round-by-round per the boundary above.
 
 ---
 
@@ -41,7 +41,7 @@ One participant block, exactly as in `scenario_team_dinner.json`:
 }
 ```
 
-`calendar.busy_blocks` is **device-local only**. `preferences` (incl. `time_scores`) is what the device is willing to share.
+`calendar.busy_blocks` is **device-local only**, and never crosses the wire even indirectly — each round's vote only reveals whether *one specific* candidate conflicts. `preferences.time_scores` is looked up one entry at a time as candidates are proposed; a device never emits its whole `time_scores` map.
 
 ---
 
@@ -56,7 +56,7 @@ One participant block, exactly as in `scenario_team_dinner.json`:
 ## 3. Message envelope (M.'s transport carries these)
 
 ```json
-{ "type": "plan_request | availability | consensus", "from": "device_002", "session_id": "string", "payload": { ... } }
+{ "type": "plan_request | propose | vote | consensus", "from": "device_id", "session_id": "string", "payload": { ... } }
 ```
 
 Transport delivers the envelope intact and preserves `from` / `session_id`. It does not inspect `payload`.
@@ -65,48 +65,49 @@ Transport delivers the envelope intact and preserves `from` / `session_id`. It d
 
 ## 4. Message payloads (Sanket's protocol)
 
-**plan_request** — coordinator → all devices (announces the shared candidate slots)
+**plan_request** — coordinator → all devices, once (announces the shared candidate slots)
 ```json
 { "event_type": "dinner", "request": "Plan a team dinner this Friday evening.", "candidates": ["friday_1800", "friday_1830", "friday_1900", "friday_1930"] }
 ```
 
-**availability** — each device → coordinator (derived locally; NO busy_blocks)
+**propose** — coordinator → all devices, once per round (announces the candidate under discussion)
 ```json
-{
-  "device_id": "device_002",
-  "available": { "friday_1800": false, "friday_1830": true, "friday_1900": true, "friday_1930": true },
-  "time_scores": { "friday_1800": 4, "friday_1830": 10, "friday_1900": 9, "friday_1930": 8 }
-}
+{ "candidate_id": "friday_1830", "round": 2 }
 ```
 
-**consensus** — coordinator → all, once scoring completes
+**vote** — each device → coordinator, once per round (derived locally; NO busy_blocks)
+```json
+{ "device_id": "device_002", "candidate_id": "friday_1830", "round": 2, "decision": "agree", "time_score": 10 }
+```
+
+**consensus** — coordinator → all, once a round is unanimous or all candidates are exhausted
 ```json
 { "winner": "friday_1830", "label": "Friday 6:30 PM", "date": "2026-08-07", "start_time": "18:30",
-  "final_score": 9.87, "availability_count": 3, "agreed_by": ["device_001", "device_002", "device_003"] }
+  "consensus_type": "unanimous", "final_score": 9.87, "availability_count": 3,
+  "agreed_by": ["device_001", "device_002", "device_003"] }
 ```
+`consensus_type` is `"unanimous"` (every device voted `agree` that round) or `"compromise"` (no candidate reached unanimity — see PROTOCOL.md §5). `final_score`/`availability_count` describe the agreed round for the dashboard; on the unanimous path they don't decide the winner.
 
 ---
 
-## 5. Consensus rule (Sanket implements — matches `run_scenario.py` exactly)
+## 5. Consensus rule (Sanket implements — matches `PROTOCOL.md` §5)
 
-For each candidate slot, across all participants:
-- `availability_score = (available_count / total) * 10`
-- `preference_score   = mean(time_scores of available participants)`
-- `final_score = 0.6 * availability_score + 0.4 * preference_score`  *(weights = `scoring_weights` in fixture)*
+**Normal path — unanimous vote, not coordinator scoring:** a round is unanimous when every expected device votes `agree`. The coordinator tallies this fact; it does not rank candidates to pick a winner. `availability_score` (10.0 by construction), `preference_score` (mean of that round's `time_score`s), and `final_score = 0.6 * availability_score + 0.4 * preference_score` are computed and reported *alongside* the already-decided winner, using the same weights as before (`scoring_weights` in the fixture).
 
-**Winner = highest `final_score`.** Availability overlap is a strict overlap test; a busy block ending exactly when a slot starts is **not** a conflict.
+**Compromise fallback:** if no candidate reaches unanimity after all are proposed, the coordinator declares the best-effort pick: highest agree-count, then highest `final_score`, then original candidate order. Reported as `consensus_type: "compromise"`, never conflated with a true unanimous consensus.
 
-> Demo scenario converges deterministically on **`friday_1830`** (only 3/3-available slot, final_score 9.87). Sanket's agent must reproduce the `expected_scores` in the fixture — that's the pass condition.
+> Demo scenario reaches true unanimous consensus on **`friday_1830`** in round 2 of the fixture's candidate order (3/3 agree, final_score 9.87) — the compromise path never fires in the demo. Sanket's agent must reproduce the fixture's `expected_scores` for that round — that's the pass condition.
 
 ---
 
 ## PM compatibility checklist (sign off before wiring the loop)
 
-- [ ] Sanket's scoring reproduces `expected_scores` in `scenario_team_dinner.json` (winner `friday_1830`).
-- [ ] Devices emit **`availability` + `time_scores` only** — `busy_blocks` never appear in any on-the-wire payload.
-- [ ] M.'s envelope preserves `type`, `from`, `session_id` unmodified; dashboard renders per-slot scores + winner.
+- [ ] Sanket's scoring reproduces `expected_scores` in `scenario_team_dinner.json` for the unanimous round (winner `friday_1830`).
+- [ ] Devices emit **`vote` (decision + time_score for one candidate) only** — `busy_blocks` and full `time_scores` maps never appear in any on-the-wire payload.
+- [ ] M.'s envelope preserves `type`, `from`, `session_id` unmodified; dashboard renders round-by-round votes + final consensus (including `consensus_type`).
 - [ ] Field names match the fixture exactly (`time_scores`, `preferred_start_window`, `candidates`, `scoring_weights`).
 - [ ] All engineers have read this file and agree.
+- [ ] **Follow-up (not blocking):** reconcile `DEMO.md`/`STATUS.md` to the v3 peer-consensus flow — they still describe v2's single coordinator-scored pass.
 
 ---
 
