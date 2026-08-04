@@ -1,0 +1,18 @@
+# Core: NPU-capable ONNX Runtime with QNN execution provider bindings.
+# NOTE: onnxruntime-qnn ships its own native onnxruntime build, but pinning a
+# compatible standalone `onnxruntime` afterwards (>=1.28.0) is required for
+# onnxruntime-genai's API version to match (see README "Gotchas").
+onnxruntime==1.28.0
+onnxruntime-qnn==2.4.0
+
+# High-level LLM generation loop (tokenizer + KV-cache + sampling) on top of
+# onnxruntime. This is what actually drives token generation in generate.py.
+onnxruntime-genai==0.15.0
+
+# For downloading model weights from Hugging Face Hub.
+huggingface_hub==1.26.0
+
+# Corporate-network TLS interception workaround: lets Python/urllib3 trust
+# the same certificate store Windows already trusts, instead of failing with
+# CERTIFICATE_VERIFY_FAILED against a corporate MITM proxy cert.
+truststore==0.10.4

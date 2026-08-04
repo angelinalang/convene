@@ -52,7 +52,7 @@ If a task isn't in service of this, it's a stretch goal.
 ### Phase 0 — De-risk & prove the hard parts (Jul 21–27, ran long)
 Goal is *not* features. It's killing the two things that can sink you. **Ran ~4 days over; folded into the compressed push below.**
 
-- [ ] **SWE-1:** NPU "hello world" — any quantized LLM generating tokens on the X Elite NPU via ONNX Runtime QNN EP. *(Unblocked — X Elite laptops are in hand. Start now; CPU fallback behind the same interface.)*
+- [x] **SWE-1:** NPU "hello world" — any quantized LLM generating tokens on the X Elite NPU via ONNX Runtime QNN EP. ✅ *(Done Jul 30, merged to main Aug 4 — `npu-inference/generate.py`; Qwen2.5-1.5B-Instruct QNN build generating real tokens via `QNNExecutionProvider` on Hexagon HTP, confirmed against `onnxruntime.get_ep_devices()`. CPU fallback (separate tiny-llama-chat-onnx build) behind the same script/interface, also confirmed working.)*
 - [x] **SWE-3:** P2P transport "hello world" — two machines exchange a JSON message (local WebSocket / mDNS discovery). No agents yet. ✅ *(Mohammad pushed WebSocket relay `server.py` + `convene-dashboard/`)*
 - [ ] **SWE-2:** Negotiation protocol spec (1 page) — messages agents exchange (availability windows, weighted preferences, proposals, votes) + consensus rule. Model-agnostic. *(draft written in `PROTOCOL.md`; Sanket to review, answer open questions, + own)*
 - [x] **Data eng:** Canonical demo scenario as fixtures — personas with calendars + preferences that *deterministically* converge. Doubles as the test harness. ✅ *(Nishi pushed `data/fixtures/scenario_team_dinner.json` + `evals/run_scenario.py`)*

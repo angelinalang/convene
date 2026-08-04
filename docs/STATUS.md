@@ -23,11 +23,12 @@ Non-negotiable core, still the target: **two peers, on-device inference, converg
 
 | Owner | Workstream | Status | Next checkpoint |
 | --- | --- | --- | --- |
-| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **On a branch, unmerged** — `npu-inference/` (`download_models.py`, `generate.py`) lives on `swe1/npu-hello-world`, **not on main** | Merge to main; run inference on the mobile device |
+| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Done, merged to main Aug 4** ✅ — `npu-inference/` (`download_models.py`, `generate.py`) now on main, no longer branch-only | Run inference on the mobile device |
 | **Sanket** (SWE-2) | Protocol + negotiation agent | **⚠️ SPEC ONLY — no agent code exists.** `PROTOCOL.md`/`CONTRACTS.md` v3 written & owned, but zero implementation in any branch | **Build the agent**: two peers reach unanimous consensus on `friday_1830` over `server.py` |
 | **Mohammad** (SWE-3) | Transport + dashboard + app | **Partial in repo** — `server.py` WebSocket relay (dumb broadcast) + React/Vite dashboard scaffold on main. Not yet wired to real negotiation messages | Render round-by-round votes + `consensus_type`; preference tab |
 | **Nishi** (Data) | Fixtures + eval harness | **Done (verified in repo)** ✅ — fixture + `run_scenario.py` (offline scorer, not the live agent) | Demo-safe replay; calendar invite export; eval passes on mobile |
 | **Angelina** (PM) | Script, contracts, seams | **`CONTRACTS.md`/`PROTOCOL.md` v3 (Sanket) + meeting notes on main** ✅ | Reconcile `DEMO.md`/`STATUS.md` to v3; chase hardware eligibility |
+>>>>>>> origin/swe1/npu-hello-world
 
 ---
 
@@ -57,6 +58,6 @@ Non-negotiable core, still the target: **two peers, on-device inference, converg
 - [ ] **Reconcile `DEMO.md` to the signed contract:** fixture is 3-participant / Friday / time-only, but `DEMO.md` still says 2-participant / "dinner this week" / Thursday-Italian. Pick one (recommend adopting Nishi's shape, treat venue/cuisine as Phase 2) and update `DEMO.md`.
 - [ ] **Verify actual status of each workstream directly with the owner** — this board reflects assignments, not all confirmed progress.
 - [x] Mohammad: transport + dashboard pushed to the repo ✅ (`server.py` WebSocket relay + `convene-dashboard/`).
-- [ ] Samhitha: license-check the model (prefer Apache-2.0) + which small LLM from AI Hub runs on the X Elite.
+- [x] Samhitha: license-checked + picked models — both `llmware/qwen2.5-1.5b-instruct-onnx-qnn` (NPU, QNN-precompiled) and `llmware/tiny-llama-chat-onnx` (CPU fallback) are Apache-2.0. NPU hello-world confirmed on the X Elite Hexagon HTP via `npu-inference/generate.py`; see `npu-inference/README.md` for the NPU-vs-CPU fallback decision and setup steps.
 - [ ] **Hardware eligibility:** confirm with organizers whether Qualcomm-issued X Elite laptops are allowed (no Qualcomm IT devices / internal tooling rule).
 - [ ] Verify venue network assumptions for the multi-device transport.
