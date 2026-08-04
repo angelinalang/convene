@@ -1,0 +1,149 @@
+import type { ReactNode, RefObject } from "react";
+import {
+  envelopeKind,
+  type LogEntry,
+  type ChatPayload,
+  type ProposalPayload,
+  type ConsensusPayload,
+  type PreferencesPayload,
+  type Envelope,
+} from "./protocol";
+import { colorForSender, destinationLabel, formatProposalWhen, initials } from "./display";
+
+function presenceLabel(envelope: Envelope): string {
+  const payload = envelope.payload as { event?: string; client_id?: string };
+  const clientId = payload.client_id ?? "unknown";
+  switch (payload.event) {
+    case "participant_joined":
+      return `${clientId} joined the room`;
+    case "participant_left":
+      return `${clientId} left the room`;
+    default:
+      return `${clientId}: ${payload.event ?? "unknown event"}`;
+  }
+}
+
+function preferencesLabel(payload: PreferencesPayload, from: string): string {
+  const who = payload.name || from;
+  const summary = Object.values(payload.preferences).filter(Boolean).join(", ");
+  return summary ? `${who} updated preferences: ${summary}` : `${who} updated preferences`;
+}
+
+interface NegotiationLogProps {
+  entries: LogEntry[];
+  emptyMessage: ReactNode;
+  logEndRef: RefObject<HTMLDivElement | null>;
+}
+
+export function NegotiationLog({ entries, emptyMessage, logEndRef }: NegotiationLogProps) {
+  return (
+    <div className="chatroom">
+      {entries.length === 0 && <p className="chatroom-empty">{emptyMessage}</p>}
+
+      {entries.map(({ id, receivedAt, envelope }) => {
+        const kind = envelopeKind(envelope);
+
+        if (kind === "presence") {
+          return (
+            <div key={id} className="system-row">
+              <span className="system-dot" />
+              <span className="system-text">{presenceLabel(envelope)}</span>
+              <span className="system-time">{receivedAt}</span>
+            </div>
+          );
+        }
+
+        if (kind === "preferences") {
+          const payload = envelope.payload as PreferencesPayload;
+          return (
+            <div key={id} className="system-row system-row--preferences">
+              <span className="system-dot" />
+              <span className="system-text">{preferencesLabel(payload, envelope.from)}</span>
+              <span className="system-time">{receivedAt}</span>
+            </div>
+          );
+        }
+
+        if (kind === "chat" || kind === "proposal" || kind === "consensus") {
+          const payload = envelope.payload as ChatPayload | ProposalPayload | ConsensusPayload;
+          const displayName = payload.name || envelope.from;
+          const color = colorForSender(envelope.from);
+          const isDirect = !!envelope.to && envelope.to !== "*";
+
+          return (
+            <div key={id} className="chat-bubble-row">
+              <div className="chat-avatar" style={{ background: color }} title={displayName}>
+                {initials(displayName)}
+              </div>
+              <div
+                className={
+                  "chat-bubble" +
+                  (kind === "proposal" ? " chat-bubble--proposal" : "") +
+                  (kind === "consensus" ? " chat-bubble--consensus" : "")
+                }
+              >
+                <div className="chat-bubble-meta">
+                  <span className="chat-bubble-name" style={{ color }}>
+                    {displayName}
+                  </span>
+                  {isDirect && (
+                    <span className="chat-bubble-to">
+                      &rarr; {destinationLabel(envelope.to)}
+                    </span>
+                  )}
+                  <span className="chat-bubble-time">{receivedAt}</span>
+                </div>
+
+                {kind === "chat" && (
+                  <div className="chat-bubble-text">{(payload as ChatPayload).message}</div>
+                )}
+
+                {kind === "proposal" &&
+                  (() => {
+                    const p = payload as ProposalPayload;
+                    return (
+                      <div className="chat-bubble-text">
+                        Proposed <strong>{p.proposal.label}</strong>
+                        {formatProposalWhen(p.proposal) && <> ({formatProposalWhen(p.proposal)})</>}
+                        {typeof p.score === "number" && (
+                          <> &mdash; scored it <strong>{p.score.toFixed(1)}</strong></>
+                        )}
+                      </div>
+                    );
+                  })()}
+
+                {kind === "consensus" &&
+                  (() => {
+                    const c = payload as ConsensusPayload;
+                    return (
+                      <div className="chat-bubble-text">
+                        Consensus reached: <strong>{c.consensus.label}</strong>
+                        {formatProposalWhen(c.consensus) && <> ({formatProposalWhen(c.consensus)})</>}
+                      </div>
+                    );
+                  })()}
+              </div>
+            </div>
+          );
+        }
+
+        return (
+          <div
+            key={id}
+            className={"chat-message" + (kind === "error" ? " chat-message--error" : "")}
+          >
+            <div className="chat-message-meta">
+              <span className="chat-from">{envelope.from}</span>
+              <span className="chat-arrow">&rarr;</span>
+              <span className="chat-to">{destinationLabel(envelope.to)}</span>
+              <span className="chat-time">{receivedAt}</span>
+            </div>
+            <pre className="chat-payload">{JSON.stringify(envelope.payload, null, 2)}</pre>
+          </div>
+        );
+      })}
+
+      <div ref={logEndRef} />
+    </div>
+  );
+}
