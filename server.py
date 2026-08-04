@@ -17,13 +17,11 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
     try:
         while True:
             message = await websocket.receive_text()
-            print(message)
+            print(f"{client_id}: {message}")
 
             for name, client in clients.items():
                 if name != client_id:
-                    await client.send_text(
-                        f"{client_id}: {message}"
-                    )
+                    await client.send_text(message)
 
     except Exception:
         print(f"{client_id} disconnected")
