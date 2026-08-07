@@ -34,6 +34,11 @@
           "friday_1830": 10,
           "friday_1900": 8,
           "friday_1930": 5
+        },
+        "venue_scores": {
+          "trattoria_milano": 9,
+          "green_bowl": 6,
+          "burger_shack": 5
         }
       },
       "calendar": {
@@ -67,6 +72,11 @@
           "friday_1830": 10,
           "friday_1900": 9,
           "friday_1930": 8
+        },
+        "venue_scores": {
+          "trattoria_milano": 10,
+          "green_bowl": 8,
+          "burger_shack": 2
         }
       },
       "calendar": {
@@ -100,6 +110,11 @@
           "friday_1830": 9,
           "friday_1900": 7,
           "friday_1930": 3
+        },
+        "venue_scores": {
+          "trattoria_milano": 7,
+          "green_bowl": 8,
+          "burger_shack": 6
         }
       },
       "calendar": {
@@ -152,6 +167,36 @@
       "duration_minutes": 60,
       "label": "Friday 7:30 PM",
       "availability_notes": "Alex unavailable (client call); Sam unavailable (family call)"
+    }
+  ],
+
+  "venue_candidates": [
+    {
+      "id": "trattoria_milano",
+      "name": "Trattoria Milano",
+      "cuisine": "Italian",
+      "location": "near_office",
+      "budget_tier": "medium",
+      "dietary_friendly": ["vegetarian"],
+      "label": "Trattoria Milano (Italian, near office)"
+    },
+    {
+      "id": "green_bowl",
+      "name": "Green Bowl",
+      "cuisine": "vegetarian_bowls",
+      "location": "near_office",
+      "budget_tier": "budget_friendly",
+      "dietary_friendly": ["vegetarian", "vegan"],
+      "label": "Green Bowl (vegetarian-focused, near office)"
+    },
+    {
+      "id": "burger_shack",
+      "name": "Burger Shack",
+      "cuisine": "American",
+      "location": "flexible",
+      "budget_tier": "budget_friendly",
+      "dietary_friendly": [],
+      "label": "Burger Shack (casual, flexible location)"
     }
   ],
 

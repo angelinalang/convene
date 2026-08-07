@@ -9,12 +9,12 @@ Usage (from repo root, with the venv active):
 
 import asyncio
 import json
+import os
 import sys
+import tempfile
 
 import uvicorn
 import websockets
-
-from agent import coordinator, participant, protocol
 
 HOST = "127.0.0.1"
 PORT = 8123
@@ -22,6 +22,16 @@ FIXTURE = "data/fixtures/scenario_team_dinner.json"
 # server.py routes per-room (/ws/{room_id}/{client_id}); the wire protocol
 # itself has no concept of rooms, so any fixed id works here.
 ROOM_ID = "demo-room"
+
+# server.py's auto-launched coordinator connects back into this same server
+# over a loopback websocket (see server.py's "Auto-launched coordinator"
+# section); it defaults to port 8000, so it must be told this test's actual
+# port before server.py is imported/started, or its self-connection is
+# refused.
+os.environ["CONVENE_COORDINATOR_HOST"] = HOST
+os.environ["CONVENE_COORDINATOR_PORT"] = str(PORT)
+
+from agent import booking, participant, protocol  # noqa: E402
 
 
 async def _wait_for_server(uri: str, attempts: int = 50):
@@ -48,7 +58,11 @@ async def run():
     server_task = asyncio.create_task(server.serve())
 
     base_uri = f"ws://{HOST}:{PORT}/ws/{ROOM_ID}"
-    await _wait_for_server(f"{base_uri}/_healthcheck")
+    # Probe a throwaway room, not ROOM_ID: connecting/disconnecting a client
+    # into a room is enough to make it that room's host, which now
+    # auto-launches a coordinator (see server.py). Probing ROOM_ID itself
+    # would race that spurious launch/cancel against the real flow below.
+    await _wait_for_server(f"ws://{HOST}:{PORT}/ws/_healthcheck_room/_healthcheck")
 
     fixture = protocol.load_fixture(FIXTURE)
     device_ids = [p["device_id"] for p in fixture["participants"]]
@@ -70,34 +84,81 @@ async def run():
 
     protocol.encode = spying_encode
     try:
-        participant_tasks = [
-            asyncio.create_task(participant.run_participant(d, FIXTURE, f"{base_uri}/{d}"))
-            for d in device_ids
-        ]
-        await asyncio.sleep(0.3)  # let participants connect before plan_request goes out
+        # server.py now auto-launches agent/coordinator.py itself the moment
+        # a room's host connects (see server.py's "Auto-launched coordinator"
+        # section) -- this test drives that same host-admission flow a real
+        # dashboard host would, rather than launching the coordinator
+        # directly, so it stays honest to how the merged system actually
+        # runs. `_test_host` is not one of the fixture's 3 voting devices;
+        # it only exists to become the room's host, admit the real
+        # participants out of the pending queue, and send the green light.
+        async with websockets.connect(f"{base_uri}/_test_host") as host_ws:
+            participant_tasks = [
+                asyncio.create_task(participant.run_participant(d, FIXTURE, f"{base_uri}/{d}"))
+                for d in device_ids
+            ]
+            await asyncio.sleep(0.3)  # let participants land in the pending queue
 
-        consensus = await coordinator.run_coordinator(
-            "coordinator", FIXTURE, f"{base_uri}/coordinator", device_ids
-        )
-        await asyncio.gather(*participant_tasks)
+            for device_id in device_ids:
+                await host_ws.send(json.dumps({
+                    "from": "_test_host", "to": None,
+                    "control": {"action": "admit", "client_id": device_id},
+                }))
+            await host_ws.send(json.dumps({
+                "from": "_test_host", "to": None,
+                "control": {"action": "start_negotiation"},
+            }))
+
+            results = await asyncio.gather(*participant_tasks)
     finally:
         protocol.encode = orig_encode
         server.should_exit = True
         await server_task
 
+    time_consensus = results[0]["time"]
+    venue_consensus = results[0]["venue"]
+
     expected = fixture["expected_winner"]
-    assert consensus["winner"] == expected["candidate_id"], consensus
-    assert consensus["consensus_type"] == "unanimous", consensus
-    assert consensus["final_score"] == expected["final_score"], consensus
-    print(f"PASS: live negotiation converged on {consensus['winner']} "
-          f"(final_score={consensus['final_score']}, consensus_type={consensus['consensus_type']})")
+    assert time_consensus["winner"] == expected["candidate_id"], time_consensus
+    assert time_consensus["consensus_type"] == "unanimous", time_consensus
+    assert time_consensus["final_score"] == expected["final_score"], time_consensus
+    print(f"PASS: live negotiation converged on {time_consensus['winner']} "
+          f"(final_score={time_consensus['final_score']}, consensus_type={time_consensus['consensus_type']})")
+
+    assert venue_consensus["winner"] == "trattoria_milano", venue_consensus
+    assert venue_consensus["consensus_type"] == "highest_preference", venue_consensus
+    assert venue_consensus["preference_score"] == 8.67, venue_consensus
+    print(f"PASS: venue negotiation converged on {venue_consensus['winner']} "
+          f"(preference_score={venue_consensus['preference_score']}, "
+          f"consensus_type={venue_consensus['consensus_type']})")
 
     for vote in seen_votes:
         assert "busy_blocks" not in vote, f"privacy boundary violated: {vote}"
         assert "time_scores" not in vote, f"privacy boundary violated (full map leaked): {vote}"
-        assert set(vote.keys()) == {"device_id", "candidate_id", "round", "decision", "time_score"}, vote
+        assert "venue_scores" not in vote, f"privacy boundary violated (full map leaked): {vote}"
+        assert "budget" not in vote and "location" not in vote and "dietary" not in vote, \
+            f"privacy boundary violated (qualitative preference leaked): {vote}"
+        if vote.get("phase") == "venue":
+            assert set(vote.keys()) == {"device_id", "candidate_id", "round", "phase", "preference_score"}, vote
+        else:
+            assert set(vote.keys()) == {"device_id", "candidate_id", "round", "decision", "time_score"}, vote
     print(f"PASS: privacy boundary held across {len(seen_votes)} votes on the wire "
-          f"(no busy_blocks / full time_scores map ever sent)")
+          f"(no busy_blocks / full time_scores or venue_scores map ever sent)")
+
+    device_ids_for_booking = [p["device_id"] for p in fixture["participants"]]
+    draft = booking.build_reservation_draft(time_consensus, venue_consensus, device_ids_for_booking)
+    assert draft["status"] == "draft", draft
+    confirmed = booking.approve_reservation(draft)
+    assert confirmed["status"] == "confirmed", confirmed
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        ics_path = booking.write_ics_file(confirmed, f"{tmp_dir}/reservation.ics")
+        ics_text = ics_path.read_text(encoding="utf-8")
+    assert "BEGIN:VEVENT" in ics_text, ics_text
+    assert "SUMMARY:Trattoria Milano" in ics_text, ics_text
+    assert "DTSTART:20260807T183000" in ics_text, ics_text
+    assert "DTEND:20260807T193000" in ics_text, ics_text
+    assert "LOCATION:near_office" in ics_text, ics_text
+    print("PASS: booking pipeline (draft -> approve -> .ics) produced a correct reservation")
 
 
 def main():

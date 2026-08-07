@@ -1,34 +1,50 @@
 # Convene — Status Snapshot
 
-**As of:** Aug 3, 2026 · **Owner:** Angelina (PM) · Updated each standup.
+**As of:** Aug 6, 2026 · **Owner:** Angelina (PM) · Updated each standup.
 Companion to `ROADMAP.md`. This is the "where we actually are" doc; the roadmap is the plan.
 
 ---
 
 ## TL;DR
 
-**⏰ Submission: Friday Aug 7, 12:00pm.** ~4 working days left.
+**⏰ Submission: Friday Aug 7, 12:00pm.** ~1 working day left.
 
-**Reality check (verified against the git tree Aug 3):** the **negotiation agent does not exist yet.** We have specs (`PROTOCOL.md`/`CONTRACTS.md` v3), a transport relay (`server.py`), an offline scorer (`run_scenario.py`), fixtures, and NPU hello-world (on an unmerged branch) — but **no code that loads a fixture, votes per round, and reaches consensus over the wire.** The Aug 1 laptop-to-laptop vertical slice **did not land** — it couldn't have, there's no agent to run it.
+**Reality check (verified against the git tree Aug 6, live test run):** the **negotiation agent exists and works.** `agent/coordinator.py` + `agent/participant.py` load the fixture, vote per round over the real `server.py` WebSocket transport, and reach consensus — `agent/test_negotiation.py` runs this end-to-end (spins up `server.py` for real, not the offline scorer) and passes: unanimous consensus on `friday_1830`, and the privacy boundary holds (only `{device_id, candidate_id, round, decision, time_score}` ever crosses the wire).
 
-Consequence: building the agent is **Phase-1 vertical-slice work, and it is now the critical path.** Everything else (mobile swap, telemetry, polish, calendar export) is downstream of the agent existing and two peers reaching consensus.
+Today's push also fixed a real crash bug: `coordinator.py`/`participant.py` assumed every envelope carries a `"type"` key, but `server.py`'s presence (`participant_joined`/`left`) and error frames don't — so any run where a second peer joined after the first was already connected would `KeyError`. That's the normal multi-device path, not an edge case. Also added: room-scoped routing (`--room`, matching `server.py`'s `/ws/{room_id}/{client_id}`), two dict-mutation-during-iteration race fixes in `server.py` for concurrent connect/disconnect, and `agent/npu_reasoning.py` — wires Samhitha's NPU `generate.py` into `participant.py` behind `--with-npu-reasoning`, narrating each vote on-device. Telemetry only: never influences the vote or touches the wire payload (enforced by the same privacy-boundary assertion above), and degrades silently if the NPU venv/model isn't present.
 
-Non-negotiable core, still the target: **two peers, on-device inference, converge on a plan, live** — but we must first *build the thing that converges.*
+Non-negotiable core, target met: **two peers, on-device inference, converge on a plan, live.** Remaining work is dashboard wiring, mobile swap (stretch), and calendar export — no longer "build the thing that converges."
+
+**Later Aug 6 — Phase 2 backend push.** Implemented and live-tested (`agent/test_negotiation.py`,
+same real-`server.py` harness as above, now asserting both phases): a real second negotiation
+round for **venue** (not just time — `PROTOCOL.md`/`CONTRACTS.md` v4 §§6/9, budget/location
+preference weighting via `venue_scores`, converges on `trattoria_milano`), and a **booking
+pipeline** (`agent/booking.py`: reservation draft → approve → a real `.ics` file written to
+disk). NPU telemetry got richer too — `--with-npu-reasoning` now logs a `[NPU telemetry]`
+line per vote with backend/tokens/latency, not just a narration sentence.
+
+**What this is not:** dashboard work. `convene-dashboard/` is untouched — it still renders
+`tools/fixture_conversation.py`'s scripted mock chat, not this. So "reservation draft with
+approval UI" only has the draft/approve *pipeline*, not a UI — approval is a CLI flag
+(`coordinator.py --auto-approve`) or a direct function call. Same for the NPU readout: it's
+console output, nothing on stage to point at yet. **Also not yet reviewed:** this is a
+protocol/contract change (`PROTOCOL.md`/`CONTRACTS.md` both bumped to v4), which the team's
+own process requires all-engineer sign-off on before it merges past this branch — flagged in
+both docs, not yet actioned.
 
 ---
 
 ## Where each workstream stands
 
-> **Verified against the git tree on Aug 3** — not self-reported. "In repo" means the code is on a branch I inspected; "spec only" means a design doc exists but no implementation.
+> **Verified against the git tree on Aug 6** — not self-reported. "In repo" means the code is on a branch I inspected; "spec only" means a design doc exists but no implementation.
 
 | Owner | Workstream | Status | Next checkpoint |
 | --- | --- | --- | --- |
-| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Done, merged to main Aug 4** ✅ — `npu-inference/` (`download_models.py`, `generate.py`) now on main, no longer branch-only | Run inference on the mobile device |
-| **Sanket** (SWE-2) | Protocol + negotiation agent | **⚠️ SPEC ONLY — no agent code exists.** `PROTOCOL.md`/`CONTRACTS.md` v3 written & owned, but zero implementation in any branch | **Build the agent**: two peers reach unanimous consensus on `friday_1830` over `server.py` |
-| **Mohammad** (SWE-3) | Transport + dashboard + app | **Partial in repo** — `server.py` WebSocket relay (dumb broadcast) + React/Vite dashboard scaffold on main. Not yet wired to real negotiation messages | Render round-by-round votes + `consensus_type`; preference tab |
+| **Samhitha** (SWE-1) | On-device inference on X Elite NPU | **Done, merged to main Aug 4** ✅ — `npu-inference/` (`download_models.py`, `generate.py`) on main; now also wired into the live agent via `agent/npu_reasoning.py` (`--with-npu-reasoning`) | Run inference on the mobile device |
+| **Sanket** (SWE-2) | Protocol + negotiation agent | **Time phase done, live-tested Aug 6** ✅ — `agent/coordinator.py` + `agent/participant.py` reach unanimous consensus on `friday_1830` over the real `server.py` transport (`agent/test_negotiation.py` passes). **Phase 2 backend also done, same day, unreviewed** — venue negotiation + booking pipeline, `PROTOCOL.md`/`CONTRACTS.md` v4, needs all-engineer sign-off. | Wire dashboard to live round-by-round votes (both phases) |
+| **Mohammad** (SWE-3) | Transport + dashboard + app | **Transport hardened Aug 6** — room-scoped routing, presence/error frame handling fixed, concurrent-mutation races fixed in `server.py`. Dashboard (React/Vite) on main, still not wired to real negotiation messages | Render round-by-round votes + `consensus_type`; preference tab |
 | **Nishi** (Data) | Fixtures + eval harness | **Done (verified in repo)** ✅ — fixture + `run_scenario.py` (offline scorer, not the live agent) | Demo-safe replay; calendar invite export; eval passes on mobile |
 | **Angelina** (PM) | Script, contracts, seams | **`CONTRACTS.md`/`PROTOCOL.md` v3 (Sanket) + meeting notes on main** ✅ | Reconcile `DEMO.md`/`STATUS.md` to v3; chase hardware eligibility |
->>>>>>> origin/swe1/npu-hello-world
 
 ---
 

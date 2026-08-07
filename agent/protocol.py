@@ -76,6 +76,13 @@ def candidate_by_id(fixture: dict, candidate_id: str) -> dict:
     raise KeyError(f"no candidate with id={candidate_id!r} in fixture")
 
 
+def venue_by_id(fixture: dict, venue_id: str) -> dict:
+    for v in fixture["venue_candidates"]:
+        if v["id"] == venue_id:
+            return v
+    raise KeyError(f"no venue with id={venue_id!r} in fixture")
+
+
 def _time_to_minutes(t: str) -> int:
     h, m = map(int, t.split(":"))
     return h * 60 + m
@@ -111,6 +118,23 @@ def vote_for(participant: dict, candidate: dict) -> dict:
     decision = AGREE if is_available(participant, candidate) else DISAGREE
     time_score = participant["preferences"]["time_scores"][candidate["id"]]
     return {"decision": decision, "time_score": time_score}
+
+
+def vote_for_venue(participant: dict, venue: dict) -> dict:
+    """Derive one device's preference vote for one venue, locally.
+
+    Unlike vote_for() (time phase), venue selection has no hard
+    availability cutoff -- a restaurant doesn't conflict with a calendar --
+    so this is pure preference, no decision field. Only that one venue's
+    score is revealed, same one-at-a-time discipline as the time phase's
+    privacy boundary (never the participant's whole venue_scores map).
+    """
+    return {"preference_score": participant["preferences"]["venue_scores"][venue["id"]]}
+
+
+def score_venue_round(votes: list) -> dict:
+    """Mean preference_score across all devices' votes for one venue."""
+    return {"preference_score": round(mean(v["preference_score"] for v in votes), 2)}
 
 
 def score_round(votes: list, total_devices: int, weights: dict) -> dict:
