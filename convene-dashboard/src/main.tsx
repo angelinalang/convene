@@ -4,6 +4,7 @@ import './index.css'
 import ObserverApp from './ObserverApp.tsx'
 import ClientApp from './ClientApp.tsx'
 import LandingPage from './LandingPage.tsx'
+import ServerAddressGate from './ServerAddressGate.tsx'
 
 // Three fully independent front doors, chosen by a URL param and nothing
 // else -- no in-app toggle, no shared awareness between them. A
@@ -26,7 +27,9 @@ const RootApp =
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <RootApp />
+    <ServerAddressGate>
+      <RootApp />
+    </ServerAddressGate>
   </StrictMode>,
 )
 

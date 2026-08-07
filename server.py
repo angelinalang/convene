@@ -62,6 +62,7 @@ import asyncio
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -73,6 +74,15 @@ app = FastAPI()
 
 BROADCAST_SENTINEL = "*"
 SERVER_SENDER_ID = "_server"
+
+# Bundle-relative paths, not CWD-relative ones. Source checkouts resolve this
+# to the repo root (Path(__file__).parent) same as always; a PyInstaller
+# --onefile build extracts everything under a temp dir at sys._MEIPASS, and
+# the process's actual CWD when double-clicked is unrelated to either --
+# reading `Path("data/fixtures/...")` directly (CWD-relative) would silently
+# break in exactly that case. Both the fixture default below and the
+# dashboard dist mount route through this so they agree on the same base.
+_BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", None) or Path(__file__).parent)
 
 # --- Auto-launched coordinator (zero user-intervention) --------------------
 #
@@ -96,7 +106,7 @@ SERVER_SENDER_ID = "_server"
 # still-open product decision (see ROOM-ADMISSION-PLAN.md), not something
 # this change silently decides.
 COORDINATOR_CLIENT_ID = "coordinator"
-DEFAULT_FIXTURE_PATH = "data/fixtures/scenario_team_dinner.json"
+DEFAULT_FIXTURE_PATH = str(_BUNDLE_DIR / "data" / "fixtures" / "scenario_team_dinner.json")
 
 # Host/port the coordinator's own outbound websocket connects back to,
 # to reach this same server. Configurable via env vars because the
@@ -705,7 +715,7 @@ async def observer_endpoint(websocket: WebSocket, room_id: str, client_id: str):
 # has no dependency on the dashboard being built, and local development
 # normally uses Vite's own dev server (`npm run dev`) instead of this
 # mount anyway.
-_dist_dir = Path(__file__).parent / "convene-dashboard" / "dist"
+_dist_dir = _BUNDLE_DIR / "convene-dashboard" / "dist"
 if _dist_dir.is_dir():
     from starlette.staticfiles import StaticFiles
 

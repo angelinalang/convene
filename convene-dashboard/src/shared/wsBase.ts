@@ -23,7 +23,57 @@
 // the same origin. `VITE_WS_PORT` (see convene-dashboard/.env.development)
 // covers that without leaking into production builds, since Vite only
 // applies `.env.development` in dev mode.
+//
+// A SECOND override case, added for the packaged Android app
+// (docs/PACKAGING.md): a Capacitor-wrapped build loads its assets from
+// `capacitor://localhost` (or an `https://localhost` virtual host,
+// depending on WebView version) -- that's a fixed asset-loading address,
+// not the phone's actual negotiation server. There, `window.location`
+// tells you nothing useful, so the app instead asks the user once for a
+// real `http(s)://host:port` address (see `ServerAddressGate` in
+// `main.tsx`) and persists it in `localStorage`. `serverOverride()` below
+// is that persisted value; `wsBase()` prefers it over `window.location`
+// whenever one is stored, which happens on native shells and nowhere
+// else -- the existing web flow (laptop-as-server, cloud-hosted) never
+// has one set, so its behavior is completely unchanged.
+const SERVER_OVERRIDE_KEY = "convene_server_address";
+
+export function isNativeShell(): boolean {
+  // Capacitor injects a global `Capacitor` object into the page at
+  // runtime; `isNativePlatform()` is false in a plain desktop/mobile
+  // browser (including one that happens to load the same build) and
+  // true only inside the wrapped app. No Capacitor packages are
+  // installed as a *dependency* of this check -- it's a duck-typed probe
+  // so this file has zero build-time coupling to whether Capacitor is
+  // even part of a given build.
+  const w = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
+  return Boolean(w.Capacitor?.isNativePlatform?.());
+}
+
+export function getServerOverride(): string | null {
+  return localStorage.getItem(SERVER_OVERRIDE_KEY);
+}
+
+export function setServerOverride(address: string): void {
+  localStorage.setItem(SERVER_OVERRIDE_KEY, address);
+}
+
+function parsedOverride(): { protocol: "ws" | "wss"; host: string } | null {
+  const raw = getServerOverride();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const protocol = url.protocol === "https:" ? "wss" : "ws";
+    return { protocol, host: url.host };
+  } catch {
+    return null;
+  }
+}
+
 export function wsBase(): { protocol: "ws" | "wss"; host: string } {
+  const override = parsedOverride();
+  if (override) return override;
+
   const envHost = import.meta.env.VITE_WS_HOST as string | undefined;
   const envPort = import.meta.env.VITE_WS_PORT as string | undefined;
 

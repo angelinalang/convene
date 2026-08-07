@@ -12,6 +12,11 @@ dist
 dist-ssr
 *.local
 
+# Capacitor-generated native project (docs/PACKAGING.md) -- a full Gradle/
+# Android Studio project tree, same "generated, not authored" category as
+# node_modules/dist above. Regenerated on demand via `npx cap add android`.
+android
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
