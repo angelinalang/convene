@@ -8,6 +8,8 @@
 
 **v4 (Aug 6, backend, unreviewed):** Adds venue negotiation (§6 below) and a mock booking/reservation contract (§7), implementing `ROADMAP.md` Phase 2. Matches `PROTOCOL.md` v4 §§9-10. **Not yet through PM + all-engineer sign-off** — same process this file requires for any change (see the compatibility checklist below); flagging here so it gets routed there before merging past this branch. Live-tested end-to-end via `agent/test_negotiation.py`. Now integrated with the frontend/host-admission work below (§3.1) as part of the frontend+backend merge.
 
+**v5 (Aug 7, unreviewed):** The vote payload shape in §4 is unchanged, but how `decision` is arrived at is not: `agent/npu_reasoning.decide_vote()` now runs on-device as an independent verification gate on every time-phase vote, per explicit direction to make votes actually answered by an LLM rather than only narrated. `protocol.vote_for()`'s deterministic availability check (§4/§5, PROTOCOL.md §4) remains authoritative on the wire — a first attempt at making the model solely decide was tried and measured, not just assumed: on `qwen2.5-1.5b-instruct-onnx-qnn`, real on-device NPU inference confirmed working, but the model answered `DISAGREE` for every candidate in a live run regardless of actual availability, collapsing consensus entirely. Two further models were tried (`llama-3.2-3b`, worse; `qwen2.5-7b`, best measured but still wrong on a trivial sanity case) before landing on the shipped verify-not-decide design. Full accuracy numbers and reasoning: PROTOCOL.md §8 item 11, `agent/npu_reasoning.py`'s module docstring. **Not yet through PM + all-engineer sign-off.**
+
 ---
 
 ## The seams this protects

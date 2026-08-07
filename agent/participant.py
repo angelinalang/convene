@@ -2,9 +2,19 @@
 Participant agent (PROTOCOL.md v3 section 1): one process per device.
 
 Loads only its own fixture record, connects to the transport, and on each
-proposed candidate checks local availability and replies with a vote. Never
-sends busy_blocks or its full time_scores map -- only one decision +
-time_score per proposed candidate, per round.
+proposed candidate replies with a vote. Never sends busy_blocks or its full
+time_scores map -- only one decision + time_score per proposed candidate,
+per round.
+
+**v5:** every time-phase agree/disagree decision is now also independently
+answered by the on-device model (agent/npu_reasoning.decide_vote),
+reasoning over this device's own real calendar data. It's a verification
+gate, not the decision-maker -- protocol.vote_for()'s deterministic
+availability check remains authoritative on the wire; the model's answer
+must match it or the mismatch is logged and the deterministic answer wins
+regardless (see npu_reasoning.py's module docstring for why an
+LLM-decides design was tried and rejected first). A missing/unavailable
+model degrades to "unverified," never to blocking the negotiation.
 """
 
 import argparse
@@ -18,16 +28,52 @@ from agent import npu_reasoning, protocol
 logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
 
 
-async def _narrate_vote(log, with_npu_reasoning: bool, me: dict, subject: dict, vote: dict, phase: str) -> None:
-    """Fire the on-device NPU narration for one vote (telemetry only -- see
-    npu_reasoning.py's module docstring for the privacy guarantee). Logs a
-    dedicated [NPU telemetry] line with backend/timing so there's something
-    concrete to point at on stage (DEMO.md's on-device-inference beat),
-    since this doesn't currently reach the dashboard."""
+async def _decide_time_vote(log, me: dict, candidate: dict) -> dict:
+    """Decide this device's agree/disagree vote for one proposed time slot.
+
+    protocol.vote_for()'s deterministic availability check is authoritative
+    -- it's what actually goes on the wire. The on-device model
+    (npu_reasoning.decide_vote) independently reasons over this same
+    device's real busy_blocks and must reach the same conclusion; a
+    mismatch (or the model being unavailable/unparseable) is logged, but
+    the deterministic answer is used either way, so a small model's
+    arithmetic mistakes can't break consensus.
+    """
+    vote = protocol.vote_for(me, candidate)
+    decision, explanation, backend, gen_s, n_tokens = await asyncio.to_thread(
+        npu_reasoning.decide_vote, me, candidate
+    )
+    if decision is None:
+        log.info("round: LLM verification unavailable for %s, using deterministic answer -> %s",
+                  candidate["id"], vote["decision"])
+        return vote
+
+    if decision == vote["decision"]:
+        log.info("[NPU verify] LLM independently confirmed %s -> %s", candidate["id"], decision)
+    else:
+        log.warning(
+            "[NPU verify] LLM answered %s but the deterministic availability check says %s for %s "
+            "-- using the deterministic answer",
+            decision, vote["decision"], candidate["id"],
+        )
+    log.info("[NPU %s] %s", backend, explanation)
+    tok_s = n_tokens / gen_s if gen_s else 0.0
+    log.info("[NPU telemetry] backend=%s tokens=%s latency=%.2fs (%.1f tok/s)", backend, n_tokens, gen_s, tok_s)
+    return vote
+
+
+async def _narrate_venue_vote(log, with_npu_reasoning: bool, me: dict, venue: dict, vote: dict) -> None:
+    """Fire the on-device NPU narration for a venue preference vote
+    (telemetry only -- venue voting has no agree/disagree decision to make,
+    see npu_reasoning.py's module docstring). Logs a dedicated
+    [NPU telemetry] line with backend/timing so there's something concrete
+    to point at on stage (DEMO.md's on-device-inference beat), since this
+    doesn't currently reach the dashboard."""
     if not with_npu_reasoning:
         return
-    explain = npu_reasoning.explain_venue_vote if phase == "venue" else npu_reasoning.explain_vote
-    explanation, backend, gen_s, n_tokens = await asyncio.to_thread(explain, me, subject, vote)
+    explanation, backend, gen_s, n_tokens = await asyncio.to_thread(
+        npu_reasoning.explain_venue_vote, me, venue, vote
+    )
     if explanation:
         log.info("[NPU %s] %s", backend, explanation)
         tok_s = n_tokens / gen_s if gen_s else 0.0
@@ -72,7 +118,7 @@ async def run_participant(device_id: str, fixture_path: str, uri: str, with_npu_
                     vote = protocol.vote_for_venue(me, venue)
                     log.info("venue round %s: propose %s -> preference_score=%s",
                              round_no, candidate_id, vote["preference_score"])
-                    await _narrate_vote(log, with_npu_reasoning, me, venue, vote, phase)
+                    await _narrate_venue_vote(log, with_npu_reasoning, me, venue, vote)
                     reply_payload = {
                         "device_id": device_id,
                         "candidate_id": candidate_id,
@@ -82,9 +128,8 @@ async def run_participant(device_id: str, fixture_path: str, uri: str, with_npu_
                     }
                 else:
                     candidate = protocol.candidate_by_id(fixture, candidate_id)
-                    vote = protocol.vote_for(me, candidate)
+                    vote = await _decide_time_vote(log, me, candidate)
                     log.info("round %s: propose %s -> %s", round_no, candidate_id, vote["decision"])
-                    await _narrate_vote(log, with_npu_reasoning, me, candidate, vote, phase)
                     reply_payload = {
                         "device_id": device_id,
                         "candidate_id": candidate_id,
@@ -116,9 +161,11 @@ def main():
     parser.add_argument(
         "--with-npu-reasoning",
         action="store_true",
-        help="Narrate each vote with a one-sentence on-device NPU explanation (telemetry "
-             "only -- never influences decision/time_score; degrades silently if the NPU "
-             "venv/model isn't available).",
+        help="Narrate each venue preference vote with a one-sentence on-device NPU "
+             "explanation (telemetry only -- venue voting has no decision to influence; "
+             "degrades silently if the model isn't available). Time-phase votes always "
+             "attempt an on-device LLM decision regardless of this flag -- see "
+             "agent/npu_reasoning.decide_vote.",
     )
     args = parser.parse_args()
 

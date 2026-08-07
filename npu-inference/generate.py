@@ -101,8 +101,19 @@ def generate_with_model(model, tokenizer, prompt: str, max_new_tokens: int = 200
 
     input_ids = tokenizer.encode(chat_prompt)
 
+    # QNN-precompiled builds run on a fixed-size internal buffer regardless
+    # of the actual prompt length -- a max_length computed from a short
+    # prompt (e.g. len(input_ids)+max_new_tokens ~= 100) can come out
+    # smaller than that buffer, which fails at the first generated token
+    # ("sequence length already at max_length") rather than degrading
+    # gracefully. The floor below has margin over every bucket size
+    # observed in practice (~117-197 tokens across two different models) --
+    # it doesn't force more tokens to actually be generated, just gives the
+    # generator enough room that it can stop on EOS normally instead of
+    # hitting this ceiling first.
+    max_length = max(len(input_ids) + max_new_tokens, 256)
     params = og.GeneratorParams(model)
-    params.set_search_options(max_length=len(input_ids) + max_new_tokens, temperature=0.7, top_p=0.9)
+    params.set_search_options(max_length=max_length, temperature=0.7, top_p=0.9)
 
     generator = og.Generator(model, params)
     generator.append_tokens(input_ids)
