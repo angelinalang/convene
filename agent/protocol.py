@@ -17,6 +17,15 @@ PROPOSE = "propose"
 VOTE = "vote"
 CONSENSUS = "consensus"
 
+# v5: broadcast alongside a time-phase vote (and optionally a venue
+# preference vote), carrying the on-device LLM's own answer for that one
+# candidate -- never influences the vote itself (see agent/npu_reasoning.py
+# and agent/participant.py's module docstrings), it's purely so the
+# dashboard has something real to render instead of this only ever
+# reaching a console log. Same privacy boundary as VOTE: one device's own
+# answer for one candidate, never another device's data.
+NPU_NARRATION = "npu_narration"
+
 AGREE = "agree"
 DISAGREE = "disagree"
 

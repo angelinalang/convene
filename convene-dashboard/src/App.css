@@ -772,6 +772,21 @@
   background: #2e9e4f;
 }
 
+.system-row--npu {
+  opacity: 0.85;
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.system-row--npu .system-dot {
+  background: #a259e6;
+}
+
+.system-row--npu-mismatch .system-dot {
+  background: #e0463f;
+}
+
 .client-tabs {
   flex-shrink: 0;
   display: flex;

@@ -7,6 +7,7 @@ import {
   type ConsensusPayload,
   type PreferencesPayload,
   type NegotiationEnvelopePayload,
+  type NpuNarrationData,
   type Envelope,
 } from "./protocol";
 import { colorForSender, destinationLabel, formatProposalWhen, initials } from "./display";
@@ -53,6 +54,25 @@ function negotiationLabel(payload: NegotiationEnvelopePayload, from: string): st
   }
 }
 
+// Readable one-line rendering of an NPU_NARRATION message (see
+// agent/protocol.py) -- the on-device model's own answer for one
+// candidate, broadcast separately from the vote it never influences.
+function npuNarrationLabel(d: NpuNarrationData): string {
+  const who = d.device_id;
+  if (d.llm_decision === null && d.phase === "time") {
+    return `${who}: on-device LLM unavailable for ${d.candidate_id} (round ${d.round}) -- using the deterministic answer`;
+  }
+  const via = d.backend ? ` via ${d.backend}` : "";
+  const quote = d.explanation ? ` -- "${d.explanation}"` : "";
+  if (d.phase === "venue") {
+    return `${who}: on-device LLM on ${d.candidate_id}${via}${quote}`;
+  }
+  if (d.matched_deterministic) {
+    return `${who}: on-device LLM independently confirmed ${d.llm_decision} on ${d.candidate_id} (round ${d.round})${via}${quote}`;
+  }
+  return `${who}: on-device LLM answered ${d.llm_decision}, but the deterministic check disagreed on ${d.candidate_id} (round ${d.round}) -- verified answer used instead${quote}`;
+}
+
 interface NegotiationLogProps {
   entries: LogEntry[];
   emptyMessage: ReactNode;
@@ -83,6 +103,22 @@ export function NegotiationLog({ entries, emptyMessage, logEndRef }: Negotiation
             <div key={id} className="system-row system-row--preferences">
               <span className="system-dot" />
               <span className="system-text">{preferencesLabel(payload, envelope.from)}</span>
+              <span className="system-time">{receivedAt}</span>
+            </div>
+          );
+        }
+
+        if (kind === "agent_npu_narration") {
+          const { data } = envelope.payload as NegotiationEnvelopePayload;
+          const narration = data as unknown as NpuNarrationData;
+          const mismatched = narration.phase === "time" && narration.matched_deterministic === false;
+          return (
+            <div
+              key={id}
+              className={"system-row system-row--npu" + (mismatched ? " system-row--npu-mismatch" : "")}
+            >
+              <span className="system-dot" />
+              <span className="system-text">{"\u{1F916} " + npuNarrationLabel(narration)}</span>
               <span className="system-time">{receivedAt}</span>
             </div>
           );

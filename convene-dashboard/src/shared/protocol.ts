@@ -76,7 +76,8 @@ export type EnvelopeKind =
   | "agent_plan_request"
   | "agent_propose"
   | "agent_vote"
-  | "agent_consensus";
+  | "agent_consensus"
+  | "agent_npu_narration";
 
 // --- chat: { name?, message } -----------------------------------------
 
@@ -175,7 +176,7 @@ export function isPreferencesPayload(payload: unknown): payload is PreferencesPa
 // separately so plan_request/propose/vote/consensus render as readable
 // lines instead of falling through to a raw JSON dump.
 
-const NEGOTIATION_TYPES = ["plan_request", "propose", "vote", "consensus"] as const;
+const NEGOTIATION_TYPES = ["plan_request", "propose", "vote", "consensus", "npu_narration"] as const;
 export type NegotiationType = (typeof NEGOTIATION_TYPES)[number];
 
 export interface NegotiationEnvelopePayload {
@@ -192,6 +193,30 @@ export function isNegotiationPayload(payload: unknown): payload is NegotiationEn
     (NEGOTIATION_TYPES as readonly string[]).includes(type) &&
     "data" in payload
   );
+}
+
+// --- npu_narration: the on-device model's own answer for one candidate --
+//
+// Broadcast by agent/participant.py (see agent/protocol.py's
+// NPU_NARRATION) alongside a vote -- never influences the vote itself,
+// purely telemetry so the dashboard can show real on-device LLM output
+// instead of only a console log. `llm_decision`/`matched_deterministic`
+// are null for venue-phase narration (no decision to make there) and for
+// time-phase narration when the model was unavailable/unparseable --
+// still broadcast in that case, since "the model didn't answer" is real
+// information too.
+
+export interface NpuNarrationData {
+  device_id: string;
+  candidate_id: string;
+  round: number;
+  phase: "time" | "venue";
+  llm_decision: "agree" | "disagree" | null;
+  matched_deterministic: boolean | null;
+  explanation: string | null;
+  backend: string | null;
+  tokens: number | null;
+  latency_s: number | null;
 }
 
 // --- envelope classification --------------------------------------------

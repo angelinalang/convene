@@ -28,7 +28,34 @@ from agent import npu_reasoning, protocol
 logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
 
 
-async def _decide_time_vote(log, me: dict, candidate: dict) -> dict:
+async def _send_npu_narration(
+    ws, device_id: str, session_id: str, candidate_id: str, round_no: int, phase: str,
+    llm_decision, matched, explanation, backend, gen_s, n_tokens,
+) -> None:
+    """Broadcast the on-device model's own answer for one candidate onto the
+    wire (protocol.NPU_NARRATION), so the dashboard has real data to render
+    instead of this only ever reaching a console log. Never sent if the
+    model produced nothing at all (unavailable and unparseable both) --
+    still worth sending on a parse failure, since "the model answered but
+    we couldn't use it" is itself real information for the dashboard.
+    """
+    payload = {
+        "device_id": device_id,
+        "candidate_id": candidate_id,
+        "round": round_no,
+        "phase": phase,
+        "llm_decision": llm_decision,
+        "matched_deterministic": matched,
+        "explanation": explanation,
+        "backend": backend,
+        "tokens": n_tokens,
+        "latency_s": round(gen_s, 3) if gen_s is not None else None,
+    }
+    envelope = protocol.make_envelope(protocol.NPU_NARRATION, device_id, session_id, payload)
+    await ws.send(protocol.encode(envelope))
+
+
+async def _decide_time_vote(ws, log, device_id: str, session_id: str, me: dict, candidate: dict, round_no: int) -> dict:
     """Decide this device's agree/disagree vote for one proposed time slot.
 
     protocol.vote_for()'s deterministic availability check is authoritative
@@ -37,7 +64,9 @@ async def _decide_time_vote(log, me: dict, candidate: dict) -> dict:
     device's real busy_blocks and must reach the same conclusion; a
     mismatch (or the model being unavailable/unparseable) is logged, but
     the deterministic answer is used either way, so a small model's
-    arithmetic mistakes can't break consensus.
+    arithmetic mistakes can't break consensus. Either way, broadcasts what
+    happened as a separate NPU_NARRATION message (see _send_npu_narration)
+    so the dashboard can show it.
     """
     vote = protocol.vote_for(me, candidate)
     decision, explanation, backend, gen_s, n_tokens = await asyncio.to_thread(
@@ -46,9 +75,14 @@ async def _decide_time_vote(log, me: dict, candidate: dict) -> dict:
     if decision is None:
         log.info("round: LLM verification unavailable for %s, using deterministic answer -> %s",
                   candidate["id"], vote["decision"])
+        await _send_npu_narration(
+            ws, device_id, session_id, candidate["id"], round_no, "time",
+            None, None, None, None, None, None,
+        )
         return vote
 
-    if decision == vote["decision"]:
+    matched = decision == vote["decision"]
+    if matched:
         log.info("[NPU verify] LLM independently confirmed %s -> %s", candidate["id"], decision)
     else:
         log.warning(
@@ -59,16 +93,21 @@ async def _decide_time_vote(log, me: dict, candidate: dict) -> dict:
     log.info("[NPU %s] %s", backend, explanation)
     tok_s = n_tokens / gen_s if gen_s else 0.0
     log.info("[NPU telemetry] backend=%s tokens=%s latency=%.2fs (%.1f tok/s)", backend, n_tokens, gen_s, tok_s)
+    await _send_npu_narration(
+        ws, device_id, session_id, candidate["id"], round_no, "time",
+        decision, matched, explanation, backend, gen_s, n_tokens,
+    )
     return vote
 
 
-async def _narrate_venue_vote(log, with_npu_reasoning: bool, me: dict, venue: dict, vote: dict) -> None:
-    """Fire the on-device NPU narration for a venue preference vote
-    (telemetry only -- venue voting has no agree/disagree decision to make,
-    see npu_reasoning.py's module docstring). Logs a dedicated
-    [NPU telemetry] line with backend/timing so there's something concrete
-    to point at on stage (DEMO.md's on-device-inference beat), since this
-    doesn't currently reach the dashboard."""
+async def _narrate_venue_vote(
+    ws, log, with_npu_reasoning: bool, device_id: str, session_id: str, me: dict, venue: dict, vote: dict, round_no: int,
+) -> None:
+    """Fire the on-device NPU narration for a venue preference vote (venue
+    voting has no agree/disagree decision to make, see npu_reasoning.py's
+    module docstring, so there's no llm_decision/matched here -- just the
+    explanation). Broadcasts an NPU_NARRATION message so the dashboard can
+    show it, same as the time-phase path."""
     if not with_npu_reasoning:
         return
     explanation, backend, gen_s, n_tokens = await asyncio.to_thread(
@@ -78,6 +117,10 @@ async def _narrate_venue_vote(log, with_npu_reasoning: bool, me: dict, venue: di
         log.info("[NPU %s] %s", backend, explanation)
         tok_s = n_tokens / gen_s if gen_s else 0.0
         log.info("[NPU telemetry] backend=%s tokens=%s latency=%.2fs (%.1f tok/s)", backend, n_tokens, gen_s, tok_s)
+        await _send_npu_narration(
+            ws, device_id, session_id, venue["id"], round_no, "venue",
+            None, None, explanation, backend, gen_s, n_tokens,
+        )
 
 
 async def run_participant(device_id: str, fixture_path: str, uri: str, with_npu_reasoning: bool = False) -> dict:
@@ -118,7 +161,9 @@ async def run_participant(device_id: str, fixture_path: str, uri: str, with_npu_
                     vote = protocol.vote_for_venue(me, venue)
                     log.info("venue round %s: propose %s -> preference_score=%s",
                              round_no, candidate_id, vote["preference_score"])
-                    await _narrate_venue_vote(log, with_npu_reasoning, me, venue, vote)
+                    await _narrate_venue_vote(
+                        ws, log, with_npu_reasoning, device_id, session_id, me, venue, vote, round_no,
+                    )
                     reply_payload = {
                         "device_id": device_id,
                         "candidate_id": candidate_id,
@@ -128,7 +173,7 @@ async def run_participant(device_id: str, fixture_path: str, uri: str, with_npu_
                     }
                 else:
                     candidate = protocol.candidate_by_id(fixture, candidate_id)
-                    vote = await _decide_time_vote(log, me, candidate)
+                    vote = await _decide_time_vote(ws, log, device_id, session_id, me, candidate, round_no)
                     log.info("round %s: propose %s -> %s", round_no, candidate_id, vote["decision"])
                     reply_payload = {
                         "device_id": device_id,
