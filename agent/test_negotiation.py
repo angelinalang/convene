@@ -10,11 +10,12 @@ Usage (from repo root, with the venv active):
 import asyncio
 import json
 import sys
+import tempfile
 
 import uvicorn
 import websockets
 
-from agent import coordinator, participant, protocol
+from agent import booking, coordinator, participant, protocol
 
 HOST = "127.0.0.1"
 PORT = 8123
@@ -69,7 +70,7 @@ async def run():
         ]
         await asyncio.sleep(0.3)  # let participants connect before plan_request goes out
 
-        consensus = await coordinator.run_coordinator(
+        result = await coordinator.run_coordinator(
             "coordinator", FIXTURE, f"{base_uri}/coordinator", device_ids
         )
         await asyncio.gather(*participant_tasks)
@@ -78,19 +79,50 @@ async def run():
         server.should_exit = True
         await server_task
 
+    time_consensus = result["time"]
+    venue_consensus = result["venue"]
+
     expected = fixture["expected_winner"]
-    assert consensus["winner"] == expected["candidate_id"], consensus
-    assert consensus["consensus_type"] == "unanimous", consensus
-    assert consensus["final_score"] == expected["final_score"], consensus
-    print(f"PASS: live negotiation converged on {consensus['winner']} "
-          f"(final_score={consensus['final_score']}, consensus_type={consensus['consensus_type']})")
+    assert time_consensus["winner"] == expected["candidate_id"], time_consensus
+    assert time_consensus["consensus_type"] == "unanimous", time_consensus
+    assert time_consensus["final_score"] == expected["final_score"], time_consensus
+    print(f"PASS: live negotiation converged on {time_consensus['winner']} "
+          f"(final_score={time_consensus['final_score']}, consensus_type={time_consensus['consensus_type']})")
+
+    assert venue_consensus["winner"] == "trattoria_milano", venue_consensus
+    assert venue_consensus["consensus_type"] == "highest_preference", venue_consensus
+    assert venue_consensus["preference_score"] == 8.67, venue_consensus
+    print(f"PASS: venue negotiation converged on {venue_consensus['winner']} "
+          f"(preference_score={venue_consensus['preference_score']}, "
+          f"consensus_type={venue_consensus['consensus_type']})")
 
     for vote in seen_votes:
         assert "busy_blocks" not in vote, f"privacy boundary violated: {vote}"
         assert "time_scores" not in vote, f"privacy boundary violated (full map leaked): {vote}"
-        assert set(vote.keys()) == {"device_id", "candidate_id", "round", "decision", "time_score"}, vote
+        assert "venue_scores" not in vote, f"privacy boundary violated (full map leaked): {vote}"
+        assert "budget" not in vote and "location" not in vote and "dietary" not in vote, \
+            f"privacy boundary violated (qualitative preference leaked): {vote}"
+        if vote.get("phase") == "venue":
+            assert set(vote.keys()) == {"device_id", "candidate_id", "round", "phase", "preference_score"}, vote
+        else:
+            assert set(vote.keys()) == {"device_id", "candidate_id", "round", "decision", "time_score"}, vote
     print(f"PASS: privacy boundary held across {len(seen_votes)} votes on the wire "
-          f"(no busy_blocks / full time_scores map ever sent)")
+          f"(no busy_blocks / full time_scores or venue_scores map ever sent)")
+
+    device_ids_for_booking = [p["device_id"] for p in fixture["participants"]]
+    draft = booking.build_reservation_draft(time_consensus, venue_consensus, device_ids_for_booking)
+    assert draft["status"] == "draft", draft
+    confirmed = booking.approve_reservation(draft)
+    assert confirmed["status"] == "confirmed", confirmed
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        ics_path = booking.write_ics_file(confirmed, f"{tmp_dir}/reservation.ics")
+        ics_text = ics_path.read_text(encoding="utf-8")
+    assert "BEGIN:VEVENT" in ics_text, ics_text
+    assert "SUMMARY:Trattoria Milano" in ics_text, ics_text
+    assert "DTSTART:20260807T183000" in ics_text, ics_text
+    assert "DTEND:20260807T193000" in ics_text, ics_text
+    assert "LOCATION:near_office" in ics_text, ics_text
+    print("PASS: booking pipeline (draft -> approve -> .ics) produced a correct reservation")
 
 
 def main():

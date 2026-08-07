@@ -4,6 +4,7 @@
 > `docs/CONTRACTS.md` (v2), `data/fixtures/scenario_team_dinner.json`, and `evals/run_scenario.py`.
 > Field names, payload shapes, and scoring math match CONTRACTS.md exactly — do not diverge without PM + all-engineer sign-off. Model-agnostic: assume a model sits behind an interface; the protocol does not couple to NPU/CPU.
 > **v3:** reworked from a coordinator-decides model to peer consensus, per Aaqel's review — see **§8 Decisions log** item 8.
+> **v4 (Aug 6, backend):** adds §9 venue negotiation and §10 booking/reservation — Phase 2 scope (`ROADMAP.md`). **Not yet reviewed/signed off by the team** — implemented and live-tested (`agent/test_negotiation.py`) but goes through the same PM + all-engineer sign-off as any CONTRACTS.md change before merging past this branch. Backend-only: `convene-dashboard/` is untouched and does not speak this yet.
 
 ---
 
@@ -157,3 +158,87 @@ Resolved open questions. Changes to any of these go through PM + all-engineer si
 8. **Coordinator-decides vs. peer consensus** — superseded the v2 model, where the coordinator collected every device's full availability map and computed/declared the winner unilaterally. Aaqel's review: that design moved deciding power from the agents to the coordinator, making it an unaccountable single point of decision rather than a router. v3 (this version) has the coordinator propose one candidate at a time and tally votes; it can declare a round unanimous or exhausted, but it cannot pick a winner participants didn't actually agree to except via the explicitly-labeled compromise fallback.
 9. **Acceptability matrix cutoff** — availability alone is the hard agree/disagree cutoff (§4). `time_score` rides along on every vote (for scoring/telemetry/compromise ranking) but is not itself a threshold a device checks before voting — a device that's available always votes `agree`, regardless of how much it likes the slot. Considered and rejected: gating agreement on `time_score >= own threshold`, which would let a device block consensus on a slot it's free for but doesn't love; kept out for the vertical slice to keep the demo deterministic against the fixture's numbers.
 10. **Exhaustion fallback** — chosen: **aggressive compromise** (best-effort majority pick, §5), not a hard "no consensus" failure. Rationale: the demo must always produce an answer; a stalled negotiation on stage is worse than an honestly-labeled compromise. `consensus_type` distinguishes the two on the wire so the dashboard can visually differentiate "we agreed" from "we settled."
+
+---
+
+## 9. Venue negotiation (v4, Phase 2)
+
+Runs immediately after the time phase's `consensus` (§2) is broadcast, over the same
+connection, same `session_id`. **Time-phase messages are unchanged** — no new fields, so
+existing peers/tests see zero difference in that phase. Venue-phase messages reuse the same
+four envelope types, marked with an explicit `"phase": "venue"` key.
+
+**Why a separate scoring rule instead of reusing §5's unanimity model:** a venue has no hard
+availability cutoff — nobody's calendar conflicts with a restaurant. Gating on unanimous
+agreement would either be vacuous (everyone always "agrees") or would require inventing a
+fake rejection criterion. Instead, every venue candidate is proposed and scored (no early
+stop), and the coordinator picks the highest average preference — a preference vote, not an
+availability vote.
+
+**plan_request** (venue) — coordinator → all, once, after time consensus
+```json
+{ "phase": "venue", "event_type": "dinner_venue", "request": "Pick a venue for the group dinner.",
+  "candidates": ["trattoria_milano", "green_bowl", "burger_shack"] }
+```
+
+**propose** (venue) — coordinator → all, once per venue candidate (no early stop)
+```json
+{ "phase": "venue", "candidate_id": "trattoria_milano", "round": 1 }
+```
+
+**vote** (venue) — each device → coordinator, once per round. Derived locally from
+`preferences.venue_scores` (mirrors §6's privacy boundary: only *this* venue's score, never
+the participant's whole `venue_scores` map, and never the qualitative `location`/`budget`/
+`dietary` fields). No `decision` key — see the decision log below.
+```json
+{ "device_id": "device_002", "candidate_id": "trattoria_milano", "round": 1,
+  "phase": "venue", "preference_score": 10 }
+```
+
+**consensus** (venue) — coordinator → all, once every venue has been proposed and scored
+```json
+{ "phase": "venue", "winner": "trattoria_milano", "label": "Trattoria Milano (Italian, near office)",
+  "cuisine": "Italian", "location": "near_office", "budget_tier": "medium",
+  "consensus_type": "highest_preference", "preference_score": 8.67,
+  "agreed_by": ["device_001", "device_002", "device_003"] }
+```
+`consensus_type: "highest_preference"` — a third value alongside `unanimous`/`compromise`
+(§5), never conflated with either: this phase has no availability dimension at all.
+Winner = highest average `preference_score` across all devices' votes for that venue,
+tie-broken by original `venue_candidates` order (same rule as §8.4).
+
+**Decision log (venue phase):**
+- **Why no early stop on a "unanimous" venue** — unlike time slots, there's no fixed number
+  of venues a device can veto; running all candidates and ranking is simpler and just as
+  deterministic as long as the fixture avoids ties (it does: `scenario_team_dinner.json`'s
+  hand-tuned `venue_scores` produce a clear winner, avg 8.67 vs. 7.33 vs. 4.33).
+- **Why venue votes drop `decision`** — there's no agree/disagree concept for a preference-only
+  vote; including a always-`"agree"` field would be dead weight on the wire and could be
+  mistaken for a real availability signal by anything consuming the log later.
+- **Runs unconditionally after time consensus** — Phase 2 supersedes the vertical slice's
+  "time-only" scope (`DEMO.md`'s "What we deliberately DON'T show" venue/cuisine/budget
+  line is now out of date and needs a follow-up pass, same as the v2→v3 reconciliation noted
+  at the top of `CONTRACTS.md`).
+
+---
+
+## 10. Booking / reservation (v4, Phase 2)
+
+Not part of the wire protocol — this happens after both consensus messages have been
+received, locally, in whichever process is acting as organizer (today: the coordinator CLI,
+behind `--auto-approve`). Implemented in `agent/booking.py`, mock backend per `ROADMAP.md`
+("mock the booking backend" is explicit scope) — no network call, no real reservation system.
+
+```
+build_reservation_draft(time_consensus, venue_consensus, attendees) -> {"status": "draft", ...}
+approve_reservation(draft)                                          -> {"status": "confirmed", ...}
+write_ics_file(confirmed_reservation, path)                         -> real .ics file on disk
+```
+
+`approve_reservation()` is the function call standing in for the "organizer clicks Approve"
+UI step from `DEMO.md`'s happy path — there is no dashboard button yet (backend-only scope,
+see the v4 header note above). Whoever wires the dashboard to this protocol next should call
+these three functions from wherever the approval click lands, rather than re-deriving the
+`.ics` logic — `convene-dashboard/src/shared/display.ts`'s `buildIcsContent()` already does
+the client-side equivalent; `agent/booking.py`'s `build_ics()` mirrors its field choices
+(SUMMARY/DTSTART/DTEND/DESCRIPTION/LOCATION) on purpose.

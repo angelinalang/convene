@@ -18,6 +18,22 @@ from agent import npu_reasoning, protocol
 logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
 
 
+async def _narrate_vote(log, with_npu_reasoning: bool, me: dict, subject: dict, vote: dict, phase: str) -> None:
+    """Fire the on-device NPU narration for one vote (telemetry only -- see
+    npu_reasoning.py's module docstring for the privacy guarantee). Logs a
+    dedicated [NPU telemetry] line with backend/timing so there's something
+    concrete to point at on stage (DEMO.md's on-device-inference beat),
+    since this doesn't currently reach the dashboard."""
+    if not with_npu_reasoning:
+        return
+    explain = npu_reasoning.explain_venue_vote if phase == "venue" else npu_reasoning.explain_vote
+    explanation, backend, gen_s, n_tokens = await asyncio.to_thread(explain, me, subject, vote)
+    if explanation:
+        log.info("[NPU %s] %s", backend, explanation)
+        tok_s = n_tokens / gen_s if gen_s else 0.0
+        log.info("[NPU telemetry] backend=%s tokens=%s latency=%.2fs (%.1f tok/s)", backend, n_tokens, gen_s, tok_s)
+
+
 async def run_participant(device_id: str, fixture_path: str, uri: str, with_npu_reasoning: bool = False) -> dict:
     log = logging.getLogger(device_id)
     fixture = protocol.load_fixture(fixture_path)
@@ -26,7 +42,8 @@ async def run_participant(device_id: str, fixture_path: str, uri: str, with_npu_
     async with websockets.connect(uri) as ws:
         log.info("connected")
         session_id = None
-        while True:
+        results = {}
+        while len(results) < 2:
             raw = await ws.recv()
             envelope = protocol.decode(raw)
             msg_type = envelope.get("type")
@@ -35,40 +52,49 @@ async def run_participant(device_id: str, fixture_path: str, uri: str, with_npu_
                 # error) -- not a PROTOCOL.md envelope, no "type"/"session_id".
                 continue
             session_id = envelope.get("session_id") or session_id
+            payload = envelope["payload"]
+            phase = payload.get("phase", "time")
 
             if msg_type == protocol.PLAN_REQUEST:
-                log.info("plan_request: %s", envelope["payload"]["request"])
+                log.info("plan_request (%s): %s", phase, payload["request"])
 
             elif msg_type == protocol.PROPOSE:
-                candidate_id = envelope["payload"]["candidate_id"]
-                round_no = envelope["payload"]["round"]
-                candidate = protocol.candidate_by_id(fixture, candidate_id)
-                vote = protocol.vote_for(me, candidate)
-                log.info("round %s: propose %s -> %s", round_no, candidate_id, vote["decision"])
+                candidate_id = payload["candidate_id"]
+                round_no = payload["round"]
 
-                if with_npu_reasoning:
-                    explanation, backend = await asyncio.to_thread(
-                        npu_reasoning.explain_vote, me, candidate, vote
-                    )
-                    if explanation:
-                        log.info("[NPU %s] %s", backend, explanation)
-
-                reply = protocol.make_envelope(
-                    protocol.VOTE,
-                    device_id,
-                    session_id,
-                    {
+                if phase == "venue":
+                    venue = protocol.venue_by_id(fixture, candidate_id)
+                    vote = protocol.vote_for_venue(me, venue)
+                    log.info("venue round %s: propose %s -> preference_score=%s",
+                             round_no, candidate_id, vote["preference_score"])
+                    await _narrate_vote(log, with_npu_reasoning, me, venue, vote, phase)
+                    reply_payload = {
+                        "device_id": device_id,
+                        "candidate_id": candidate_id,
+                        "round": round_no,
+                        "phase": "venue",
+                        **vote,
+                    }
+                else:
+                    candidate = protocol.candidate_by_id(fixture, candidate_id)
+                    vote = protocol.vote_for(me, candidate)
+                    log.info("round %s: propose %s -> %s", round_no, candidate_id, vote["decision"])
+                    await _narrate_vote(log, with_npu_reasoning, me, candidate, vote, phase)
+                    reply_payload = {
                         "device_id": device_id,
                         "candidate_id": candidate_id,
                         "round": round_no,
                         **vote,
-                    },
-                )
+                    }
+
+                reply = protocol.make_envelope(protocol.VOTE, device_id, session_id, reply_payload)
                 await ws.send(protocol.encode(reply))
 
             elif msg_type == protocol.CONSENSUS:
-                log.info("consensus: %s (%s)", envelope["payload"]["winner"], envelope["payload"]["consensus_type"])
-                return envelope["payload"]
+                log.info("consensus (%s): %s (%s)", phase, payload["winner"], payload["consensus_type"])
+                results[phase] = payload
+
+        return results
 
 
 def main():

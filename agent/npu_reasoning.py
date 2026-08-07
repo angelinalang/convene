@@ -69,19 +69,37 @@ def _ensure_loaded(force_cpu: bool = False) -> bool:
             return False
 
 
+def _run_explanation(prompt: str, candidate_id: str, max_new_tokens: int):
+    """Shared generate-and-report path for explain_vote()/explain_venue_vote().
+
+    Returns (explanation, backend_name, gen_seconds, token_count), or
+    (None, None, None, None) if the NPU bridge isn't available or generation
+    fails -- callers must treat all four as optional telemetry, never as
+    input to the negotiation. gen_seconds/token_count are exposed (not just
+    logged here) so callers can print a real tokens/sec readout -- the
+    concrete, on-stage-pointable "NPU doing work" signal, not just prose.
+    """
+    if not _ensure_loaded():
+        return None, None, None, None
+    try:
+        text, gen_s, n_tokens = _state["mod"].generate_with_model(
+            _state["model"], _state["tokenizer"], prompt, max_new_tokens=max_new_tokens
+        )
+        return text.strip(), _state["backend"], gen_s, n_tokens
+    except Exception as e:
+        log.warning("NPU reasoning generation failed for %s: %s", candidate_id, e)
+        return None, None, None, None
+
+
 def explain_vote(participant: dict, candidate: dict, vote: dict, max_new_tokens: int = 40):
     """Generate a one-sentence, on-device explanation of an already-decided
-    vote. Returns (explanation, backend_name), or (None, None) if the NPU
-    bridge isn't available or generation fails -- callers must treat both as
-    optional telemetry, never as input to the negotiation.
+    time-slot vote. Returns (explanation, backend_name, gen_seconds,
+    token_count) -- see _run_explanation() for the all-None failure case.
 
     Uses only this one participant's own data (name + its already-decided
     decision/time_score for this one candidate) -- the same privacy boundary
     protocol.vote_for() observes.
     """
-    if not _ensure_loaded():
-        return None, None
-
     name = participant.get("name", participant["device_id"])
     prompt = (
         f"You are {name}'s personal scheduling assistant, thinking out loud. "
@@ -90,11 +108,25 @@ def explain_vote(participant: dict, candidate: dict, vote: dict, max_new_tokens:
         f"In one short sentence, explain why, from {name}'s point of view. "
         f"Never mention anyone else's calendar or availability."
     )
-    try:
-        text, _gen_s, _n = _state["mod"].generate_with_model(
-            _state["model"], _state["tokenizer"], prompt, max_new_tokens=max_new_tokens
-        )
-        return text.strip(), _state["backend"]
-    except Exception as e:
-        log.warning("NPU reasoning generation failed for %s: %s", candidate["id"], e)
-        return None, None
+    return _run_explanation(prompt, candidate["id"], max_new_tokens)
+
+
+def explain_venue_vote(participant: dict, venue: dict, vote: dict, max_new_tokens: int = 40):
+    """Generate a one-sentence, on-device explanation of a venue preference
+    vote. Same shape/guarantees as explain_vote(), but for the venue
+    negotiation phase (PROTOCOL.md v4 section 9) -- there's no decision/
+    availability here, only a preference_score for this one venue.
+
+    Uses only this one participant's own data (name + its own venue
+    preference score for this one venue) -- protocol.vote_for_venue()'s
+    privacy boundary: never the participant's whole venue_scores map.
+    """
+    name = participant.get("name", participant["device_id"])
+    prompt = (
+        f"You are {name}'s personal scheduling assistant, thinking out loud. "
+        f"{name}'s own preference score for the venue \"{venue['label']}\" "
+        f"is {vote['preference_score']}/10. "
+        f"In one short sentence, explain why, from {name}'s point of view. "
+        f"Never mention anyone else's preferences."
+    )
+    return _run_explanation(prompt, venue["id"], max_new_tokens)

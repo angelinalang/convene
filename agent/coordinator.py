@@ -12,7 +12,7 @@ import uuid
 
 import websockets
 
-from agent import protocol
+from agent import booking, protocol
 
 logging.basicConfig(level=logging.INFO, format="[%(name)s] %(message)s")
 log = logging.getLogger("coordinator")
@@ -45,6 +45,153 @@ def _resolve_compromise(round_history: list) -> dict:
     return ranked[0]
 
 
+async def _run_time_phase(ws, device_id: str, session_id: str, fixture: dict, expected_devices: list,
+                           wire_expected: list, self_participant: dict, also_participant: str) -> dict:
+    """PROTOCOL.md section 2 time negotiation, unchanged from Phase 1: propose
+    each candidate slot in order until a round is unanimous, else compromise.
+    Messages carry no "phase" key -- this is the original wire shape,
+    kept byte-for-byte so existing peers/tests never see a difference."""
+    weights = fixture["scoring_weights"]
+    candidates = fixture["candidates"]
+    total_devices = len(expected_devices)
+
+    await ws.send(
+        protocol.encode(
+            protocol.make_envelope(
+                protocol.PLAN_REQUEST,
+                device_id,
+                session_id,
+                {
+                    "event_type": fixture["scenario"]["event_type"],
+                    "request": fixture["scenario"]["request"],
+                    "candidates": [c["id"] for c in candidates],
+                },
+            )
+        )
+    )
+
+    round_history = []
+    for round_no, candidate in enumerate(candidates, start=1):
+        await ws.send(
+            protocol.encode(
+                protocol.make_envelope(
+                    protocol.PROPOSE,
+                    device_id,
+                    session_id,
+                    {"candidate_id": candidate["id"], "round": round_no},
+                )
+            )
+        )
+
+        votes = await _collect_round_votes(ws, round_no, set(wire_expected))
+        if self_participant is not None:
+            votes.append({"device_id": also_participant, **protocol.vote_for(self_participant, candidate)})
+
+        score = protocol.score_round(votes, total_devices, weights)
+        log.info(
+            "round %s (%s): %s/%s agree, final_score=%s",
+            round_no, candidate["id"], score["availability_count"], total_devices, score["final_score"],
+        )
+        round_history.append({"candidate": candidate, "votes": votes, "score": score})
+
+        if score["availability_count"] == total_devices:
+            consensus_payload = {
+                "winner": candidate["id"],
+                "label": candidate["label"],
+                "date": candidate["date"],
+                "start_time": candidate["start_time"],
+                "end_time": candidate["end_time"],
+                "consensus_type": "unanimous",
+                "final_score": score["final_score"],
+                "availability_count": score["availability_count"],
+                "agreed_by": list(expected_devices),
+            }
+            await ws.send(protocol.encode(protocol.make_envelope(protocol.CONSENSUS, device_id, session_id, consensus_payload)))
+            log.info("unanimous consensus: %s (final_score=%s)", candidate["id"], score["final_score"])
+            return consensus_payload
+
+    winning_round = _resolve_compromise(round_history)
+    candidate = winning_round["candidate"]
+    agreed_by = [v["device_id"] for v in winning_round["votes"] if v["decision"] == protocol.AGREE]
+    consensus_payload = {
+        "winner": candidate["id"],
+        "label": candidate["label"],
+        "date": candidate["date"],
+        "start_time": candidate["start_time"],
+        "consensus_type": "compromise",
+        "final_score": winning_round["score"]["final_score"],
+        "availability_count": winning_round["score"]["availability_count"],
+        "agreed_by": agreed_by,
+    }
+    await ws.send(protocol.encode(protocol.make_envelope(protocol.CONSENSUS, device_id, session_id, consensus_payload)))
+    log.info("compromise consensus: %s (final_score=%s)", candidate["id"], winning_round["score"]["final_score"])
+    return consensus_payload
+
+
+async def _run_venue_phase(ws, device_id: str, session_id: str, fixture: dict, expected_devices: list,
+                            wire_expected: list, self_participant: dict, also_participant: str) -> dict:
+    """PROTOCOL.md v4 section 9: venue negotiation. Unlike the time phase,
+    a venue has no hard availability cutoff -- it's pure preference -- so
+    every venue is proposed and scored (no early stop on unanimity), then
+    the coordinator picks the highest average preference_score, tie-broken
+    by original venue_candidates order (same rule as the time phase's
+    compromise tie-break, section 8.4)."""
+    venues = fixture["venue_candidates"]
+
+    await ws.send(
+        protocol.encode(
+            protocol.make_envelope(
+                protocol.PLAN_REQUEST,
+                device_id,
+                session_id,
+                {
+                    "phase": "venue",
+                    "event_type": "dinner_venue",
+                    "request": "Pick a venue for the group dinner.",
+                    "candidates": [v["id"] for v in venues],
+                },
+            )
+        )
+    )
+
+    venue_scores = {}
+    for round_no, venue in enumerate(venues, start=1):
+        await ws.send(
+            protocol.encode(
+                protocol.make_envelope(
+                    protocol.PROPOSE,
+                    device_id,
+                    session_id,
+                    {"phase": "venue", "candidate_id": venue["id"], "round": round_no},
+                )
+            )
+        )
+
+        votes = await _collect_round_votes(ws, round_no, set(wire_expected))
+        if self_participant is not None:
+            votes.append({"device_id": also_participant, **protocol.vote_for_venue(self_participant, venue)})
+
+        score = protocol.score_venue_round(votes)
+        log.info("venue round %s (%s): preference_score=%s", round_no, venue["id"], score["preference_score"])
+        venue_scores[venue["id"]] = score["preference_score"]
+
+    winner = max(venues, key=lambda v: venue_scores[v["id"]])
+    consensus_payload = {
+        "phase": "venue",
+        "winner": winner["id"],
+        "label": winner["label"],
+        "cuisine": winner["cuisine"],
+        "location": winner["location"],
+        "budget_tier": winner["budget_tier"],
+        "consensus_type": "highest_preference",
+        "preference_score": venue_scores[winner["id"]],
+        "agreed_by": list(expected_devices),
+    }
+    await ws.send(protocol.encode(protocol.make_envelope(protocol.CONSENSUS, device_id, session_id, consensus_payload)))
+    log.info("venue consensus: %s (preference_score=%s)", winner["id"], venue_scores[winner["id"]])
+    return consensus_payload
+
+
 async def run_coordinator(
     device_id: str,
     fixture_path: str,
@@ -53,10 +200,7 @@ async def run_coordinator(
     also_participant: str = None,
 ) -> dict:
     fixture = protocol.load_fixture(fixture_path)
-    weights = fixture["scoring_weights"]
-    candidates = fixture["candidates"]
     session_id = uuid.uuid4().hex
-    total_devices = len(expected_devices)
 
     self_participant = protocol.own_participant(fixture, also_participant) if also_participant else None
     wire_expected = [d for d in expected_devices if d != also_participant]
@@ -64,76 +208,14 @@ async def run_coordinator(
     async with websockets.connect(uri) as ws:
         log.info("connected as %s, session %s", device_id, session_id)
 
-        await ws.send(
-            protocol.encode(
-                protocol.make_envelope(
-                    protocol.PLAN_REQUEST,
-                    device_id,
-                    session_id,
-                    {
-                        "event_type": fixture["scenario"]["event_type"],
-                        "request": fixture["scenario"]["request"],
-                        "candidates": [c["id"] for c in candidates],
-                    },
-                )
-            )
+        time_consensus = await _run_time_phase(
+            ws, device_id, session_id, fixture, expected_devices, wire_expected, self_participant, also_participant,
+        )
+        venue_consensus = await _run_venue_phase(
+            ws, device_id, session_id, fixture, expected_devices, wire_expected, self_participant, also_participant,
         )
 
-        round_history = []
-        for round_no, candidate in enumerate(candidates, start=1):
-            await ws.send(
-                protocol.encode(
-                    protocol.make_envelope(
-                        protocol.PROPOSE,
-                        device_id,
-                        session_id,
-                        {"candidate_id": candidate["id"], "round": round_no},
-                    )
-                )
-            )
-
-            votes = await _collect_round_votes(ws, round_no, set(wire_expected))
-            if self_participant is not None:
-                votes.append({"device_id": also_participant, **protocol.vote_for(self_participant, candidate)})
-
-            score = protocol.score_round(votes, total_devices, weights)
-            log.info(
-                "round %s (%s): %s/%s agree, final_score=%s",
-                round_no, candidate["id"], score["availability_count"], total_devices, score["final_score"],
-            )
-            round_history.append({"candidate": candidate, "votes": votes, "score": score})
-
-            if score["availability_count"] == total_devices:
-                consensus_payload = {
-                    "winner": candidate["id"],
-                    "label": candidate["label"],
-                    "date": candidate["date"],
-                    "start_time": candidate["start_time"],
-                    "consensus_type": "unanimous",
-                    "final_score": score["final_score"],
-                    "availability_count": score["availability_count"],
-                    "agreed_by": list(expected_devices),
-                }
-                await ws.send(protocol.encode(protocol.make_envelope(protocol.CONSENSUS, device_id, session_id, consensus_payload)))
-                log.info("unanimous consensus: %s (final_score=%s)", candidate["id"], score["final_score"])
-                return consensus_payload
-
-        winning_round = _resolve_compromise(round_history)
-        candidate = winning_round["candidate"]
-        agreed_by = [v["device_id"] for v in winning_round["votes"] if v["decision"] == protocol.AGREE]
-        consensus_payload = {
-            "winner": candidate["id"],
-            "label": candidate["label"],
-            "date": candidate["date"],
-            "start_time": candidate["start_time"],
-            "consensus_type": "compromise",
-            "final_score": winning_round["score"]["final_score"],
-            "availability_count": winning_round["score"]["availability_count"],
-            "agreed_by": agreed_by,
-        }
-        await ws.send(protocol.encode(protocol.make_envelope(protocol.CONSENSUS, device_id, session_id, consensus_payload)))
-        log.info("compromise consensus: %s (final_score=%s)", candidate["id"], winning_round["score"]["final_score"])
-        return consensus_payload
+        return {"time": time_consensus, "venue": venue_consensus, "session_id": session_id}
 
 
 def main():
@@ -157,6 +239,13 @@ def main():
         default=None,
         help="device_id from the fixture this same process should also vote as (PROTOCOL.md section 1: one device may play both roles).",
     )
+    parser.add_argument(
+        "--auto-approve",
+        action="store_true",
+        help="Once time+venue consensus is reached, build a reservation draft, approve it "
+             "(agent/booking.py -- stands in for the UI approval step, since the dashboard "
+             "isn't wired to this protocol yet), and write a real .ics file to data/output/.",
+    )
     args = parser.parse_args()
 
     fixture = protocol.load_fixture(args.fixture)
@@ -167,7 +256,15 @@ def main():
     )
 
     uri = f"ws://{args.host}:{args.port}/ws/{args.room}/{args.device_id}"
-    asyncio.run(run_coordinator(args.device_id, args.fixture, uri, expected_devices, args.also_participant))
+    result = asyncio.run(
+        run_coordinator(args.device_id, args.fixture, uri, expected_devices, args.also_participant)
+    )
+
+    if args.auto_approve:
+        draft = booking.build_reservation_draft(result["time"], result["venue"], expected_devices)
+        confirmed = booking.approve_reservation(draft)
+        ics_path = booking.write_ics_file(confirmed, booking.default_ics_path(result["session_id"]))
+        log.info("reservation confirmed, wrote %s", ics_path)
 
 
 if __name__ == "__main__":

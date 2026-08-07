@@ -4,6 +4,8 @@
 
 **v3 (Aug 2):** Reworked to match `PROTOCOL.md` v3's peer-consensus model (Sanket, per Aaqel's review) — the coordinator proposes candidates one at a time and tallies votes; it no longer computes every candidate's score from participants' data and declares a winner unilaterally. Envelope types, payload shapes, and the consensus rule below are updated accordingly. `DEMO.md`/`STATUS.md` still describe the prior v2 single-pass flow and need a follow-up reconciliation pass (tracked as an open item, not done in this edit).
 
+**v4 (Aug 6, backend, unreviewed):** Adds venue negotiation (§6 below) and a mock booking/reservation contract (§7), implementing `ROADMAP.md` Phase 2. Matches `PROTOCOL.md` v4 §§9-10. **Not yet through PM + all-engineer sign-off** — same process this file requires for any change (see the compatibility checklist below); flagging here so it gets routed there before merging past this branch. Backend-only: `convene-dashboard/` still speaks the pre-existing mock chat convention (`convene-dashboard/src/shared/protocol.ts`), not this. Live-tested end-to-end via `agent/test_negotiation.py`.
+
 ---
 
 ## The seams this protects
@@ -100,6 +102,41 @@ Transport delivers the envelope intact and preserves `from` / `session_id`. It d
 
 ---
 
+## 6. Venue negotiation (v4 — Sanket's protocol, Nishi's fixture data)
+
+Runs after time consensus, same session. Full message shapes in `PROTOCOL.md` §9. Summary:
+
+- Fixture adds `venue_candidates` (id/name/cuisine/location/budget_tier/dietary_friendly/label)
+  and each participant gets `preferences.venue_scores: {venue_id: 0-10}` — same pattern as
+  `time_scores`, same privacy rule: a device only ever emits one venue's score per vote, never
+  its whole map, never the qualitative `location`/`budget`/`dietary` fields.
+- No availability/decision concept — every venue is proposed and scored, no early stop.
+- Winner = highest average `preference_score`, tie-break by original `venue_candidates`
+  order. Reported as `consensus_type: "highest_preference"`, a value distinct from
+  `unanimous`/`compromise`.
+- Demo scenario converges on `trattoria_milano` (avg preference_score 8.67) — matches the
+  cuisine/location/budget flavor already scripted in `tools/fixture_conversation.py`'s mock
+  demo, so the real backend and the mock demo agree on the same answer.
+
+## 7. Booking / reservation (v4 — mock backend, `agent/booking.py`)
+
+Not on the wire — a local post-processing step once both consensus messages exist. Mock
+backend per `ROADMAP.md` (explicit scope: "mock the booking backend"), no network call.
+
+```
+build_reservation_draft(time_consensus, venue_consensus, attendees) -> draft (status: "draft")
+approve_reservation(draft)                                          -> confirmed (status: "confirmed")
+write_ics_file(confirmed, path)                                     -> real .ics file on disk
+```
+
+`approve_reservation()` stands in for `DEMO.md`'s "organizer clicks Approve" — there is no
+dashboard button for it yet (backend-only scope for this change; see the v4 header note
+above). Whoever wires the dashboard to the real protocol should call these three functions
+rather than re-deriving `.ics` generation — `agent/booking.py`'s `build_ics()` deliberately
+mirrors `convene-dashboard/src/shared/display.ts`'s `buildIcsContent()` field choices.
+
+---
+
 ## PM compatibility checklist (sign off before wiring the loop)
 
 - [ ] Sanket's scoring reproduces `expected_scores` in `scenario_team_dinner.json` for the unanimous round (winner `friday_1830`).
@@ -108,6 +145,7 @@ Transport delivers the envelope intact and preserves `from` / `session_id`. It d
 - [ ] Field names match the fixture exactly (`time_scores`, `preferred_start_window`, `candidates`, `scoring_weights`).
 - [ ] All engineers have read this file and agree.
 - [ ] **Follow-up (not blocking):** reconcile `DEMO.md`/`STATUS.md` to the v3 peer-consensus flow — they still describe v2's single coordinator-scored pass.
+- [ ] **v4 follow-up (not blocking, not yet signed off):** venue negotiation (§6) and booking (§7) are implemented and live-tested but need the same all-engineer sign-off as the rest of this file before merging past this branch. Dashboard is not wired to any of v4 yet.
 
 ---
 

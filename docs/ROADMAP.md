@@ -54,7 +54,7 @@ Goal is *not* features. It's killing the two things that can sink you. **Ran ~4 
 
 - [x] **SWE-1:** NPU "hello world" — any quantized LLM generating tokens on the X Elite NPU via ONNX Runtime QNN EP. ✅ *(Done Jul 30, merged to main Aug 4 — `npu-inference/generate.py`; Qwen2.5-1.5B-Instruct QNN build generating real tokens via `QNNExecutionProvider` on Hexagon HTP, confirmed against `onnxruntime.get_ep_devices()`. CPU fallback (separate tiny-llama-chat-onnx build) behind the same script/interface, also confirmed working.)*
 - [x] **SWE-3:** P2P transport "hello world" — two machines exchange a JSON message (local WebSocket / mDNS discovery). No agents yet. ✅ *(Mohammad pushed WebSocket relay `server.py` + `convene-dashboard/`)*
-- [ ] **SWE-2:** Negotiation protocol spec (1 page) — messages agents exchange (availability windows, weighted preferences, proposals, votes) + consensus rule. Model-agnostic. *(draft written in `PROTOCOL.md`; Sanket to review, answer open questions, + own)*
+- [x] **SWE-2:** Negotiation protocol spec (1 page) — messages agents exchange (availability windows, weighted preferences, proposals, votes) + consensus rule. Model-agnostic. ✅ *(`PROTOCOL.md` reached v3 — peer consensus, all open questions resolved, decision log — and v4 for Phase 2's venue negotiation; this checkbox was stale)*
 - [x] **Data eng:** Canonical demo scenario as fixtures — personas with calendars + preferences that *deterministically* converge. Doubles as the test harness. ✅ *(Nishi pushed `data/fixtures/scenario_team_dinner.json` + `evals/run_scenario.py`)*
 - [x] **PM:** Lock demo script v1 + exact happy path (`DEMO.md`). ✅ Freeze scope. ✅ *(both done)*
 - [x] **PM:** Get `CONTRACTS.md` signed off by all three engineers. ✅ *(signed — everyone builds to v2; changes go through the contract)*
@@ -66,21 +66,23 @@ Goal is *not* features. It's killing the two things that can sink you. **Ran ~4 
 ### Phase 1 — Vertical slice (compressed, Jul 27 – Aug 1)
 Thinnest possible end-to-end: two agents, two machines, one real negotiation. **Built laptop-to-laptop** (the Aug 3 mobile device swaps in later as the second peer).
 
-- [ ] On-device model answers a structured negotiation prompt (SWE-1 + SWE-2). *(target Jul 29)*
-- [ ] Two agents exchange constraints over the transport and converge on a **time** (SWE-2 + SWE-3). *(target Aug 1)*
-- [ ] Dashboard renders the negotiation live, even if ugly (SWE-3).
-- [ ] Deterministic scenario runs end-to-end (Data eng + PM).
+- [ ] On-device model answers a structured negotiation prompt (SWE-1 + SWE-2). *(target Jul 29 — partially true: `agent/npu_reasoning.py` runs a real on-device generation per vote, but only to narrate a decision already made by rule-based logic (`protocol.vote_for`/`vote_for_venue`); the model doesn't decide anything. Telemetry, not decision-making.)*
+- [x] Two agents exchange constraints over the transport and converge on a **time** (SWE-2 + SWE-3). ✅ *(target Aug 1 — live-verified: `python -m agent.test_negotiation` spins up real `server.py` + coordinator + 3 participants, converges unanimously on `friday_1830`)*
+- [ ] Dashboard renders the negotiation live, even if ugly (SWE-3). *(still false — `convene-dashboard/src/shared/protocol.ts` renders `tools/fixture_conversation.py`'s scripted mock chat, not `agent/coordinator.py`/`agent/participant.py`'s real envelopes. Out of scope for the Aug 6 backend push below; needs a dashboard rewiring pass.)*
+- [x] Deterministic scenario runs end-to-end (Data eng + PM). ✅ *(`evals/run_scenario.py` offline, and now `agent/test_negotiation.py` live, both reproduce the fixture's `expected_scores`)*
 
 > **Milestone (Aug 1): a plan is reached across two machines, on-device inference in the loop.** This is your fallback demo — from here, everything is upside.
 
 ### Phase 2 — Make it the real product (compressed, Aug 1–2)
 
-- [ ] Preference weighting (budget/location/timing), not just time (SWE-2 + Data eng).
-- [ ] **Activity/venue** proposal, not just a time slot.
-- [ ] Real calendar event creation + reservation *draft with approval UI* (Data eng — mock the booking backend).
-- [ ] Dashboard polish: negotiation looks alive and legible (SWE-3).
-- [ ] NPU telemetry readout so you can *point at* the NPU doing work (SWE-1).
-- [ ] **Stretch kickoff:** finetune on AI Cloud 100 *only if* base model negotiation quality is measurably weak per eval harness. Otherwise stays parked.
+- [x] Preference weighting (budget/location/timing), not just time (SWE-2 + Data eng). ✅ *(backend, Aug 6, unreviewed — `agent/protocol.py` `vote_for_venue`/`score_venue_round`; fixture gets `venue_scores` per participant. Time-phase weighting unchanged.)*
+- [x] **Activity/venue** proposal, not just a time slot. ✅ *(backend, Aug 6, unreviewed — a real second negotiation round: `PROTOCOL.md` §9, `agent/coordinator.py`'s `_run_venue_phase`. Converges on `trattoria_milano`, live-tested.)*
+- [x] Real calendar event creation + reservation *draft with approval UI* — **partial.** ✅ real event/draft/approve pipeline (`agent/booking.py`: draft → approve → real `.ics` file on disk, live-tested). ❌ **not** a UI — no dashboard button exists; `--auto-approve` on the coordinator CLI or a direct call to `booking.approve_reservation()` stands in for the click.
+- [ ] Dashboard polish: negotiation looks alive and legible (SWE-3). *(untouched — out of scope for the Aug 6 backend push, see the Phase 1 dashboard note above)*
+- [x] NPU telemetry readout so you can *point at* the NPU doing work (SWE-1) — **partial.** ✅ CLI readout: `--with-npu-reasoning` now logs a `[NPU telemetry]` line per vote (backend, tokens, latency, tok/s), not just a narration sentence. ❌ still doesn't reach the dashboard (nothing to point at *on stage* yet — console only).
+- [ ] **Stretch kickoff:** finetune on AI Cloud 100 *only if* base model negotiation quality is measurably weak per eval harness. Otherwise stays parked. *(still parked, untouched)*
+
+> **Aug 6 backend push:** items above marked done are implemented and live-tested (`agent/test_negotiation.py` asserts time consensus, venue consensus, the privacy boundary across both phases, and the booking/`.ics` pipeline) but are **backend-only and not yet through the PM + all-engineer sign-off** `CONTRACTS.md`/`PROTOCOL.md` require for protocol changes — see the v4 notes at the top of both docs. Route through the team before merging past this branch.
 
 > **Milestone (Aug 2): full happy path works. Feature freeze.**
 
