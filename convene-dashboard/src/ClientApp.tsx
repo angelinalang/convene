@@ -6,6 +6,8 @@ import { ConsensusBanner } from "./shared/ConsensusBanner";
 import { ProposalSidebar } from "./shared/ProposalSidebar";
 import { NegotiationLog } from "./shared/NegotiationLog";
 import { processMessage, summarizePreferences, type AgentPreferences } from "./client/mockAgent";
+import type { ClientRole, ControlMessage } from "./shared/protocol";
+import { wsOrigin } from "./shared/wsBase";
 
 // This is the PARTICIPANT-FACING view -- what a real user sees on their
 // own device. It connects as a genuine participant (not an observer),
@@ -21,8 +23,28 @@ import { processMessage, summarizePreferences, type AgentPreferences } from "./c
 // recipient, and broadcasts to everyone. This view simply renders
 // whatever this participant's own socket receives -- correctness is
 // already enforced by server.py, not re-implemented here.
-
-const WS_HOST = "localhost:8000";
+//
+// NEW (ROOM-ADMISSION-PLAN.md section 4): this connection now also
+// carries the host-admission handshake, over the envelope-level
+// `control` field (a sibling of `payload`, handled entirely by
+// useEnvelopeLog's `onControl` callback -- never mixed into the
+// negotiation log). Depending on the `role` the server assigns on
+// connect:
+//   - "host": this device is the room's host. It gets the pending-queue
+//     panel, a copyable join link, and the "Start Negotiation" button.
+//   - "pending": this device is held in the host's queue. It sees a
+//     holding screen instead of the normal room view until it's
+//     admitted (or rejected).
+//   - "participant": normal room view, no host controls -- this is what
+//     an admitted non-host device (and every device once the room was
+//     created before this feature existed) looks like.
+//
+// Transport origin (host/port/scheme) is derived from wherever this page
+// itself was loaded from -- see shared/wsBase.ts -- rather than a
+// hardcoded "localhost:8000". This is what makes the same build work
+// unmodified whether it's opened from the laptop serving the app itself,
+// a phone on the same LAN, or a phone anywhere on the internet once
+// server.py is deployed to a public host.
 
 type Tab = "room" | "preferences";
 
@@ -30,6 +52,11 @@ interface AgentChatMessage {
   id: number;
   from: "you" | "agent";
   text: string;
+}
+
+interface PendingEntry {
+  clientId: string;
+  name: string;
 }
 
 function ClientApp() {
@@ -42,12 +69,90 @@ function ClientApp() {
   const clientId = params.get("id") || "device_001";
   const displayName = params.get("name") || clientId;
 
-  const { status, entries, send } = useEnvelopeLog(`ws://${WS_HOST}/ws/${roomId}/${clientId}`);
+  // --- Host-admission state --------------------------------------------
+  //
+  // All driven by `control` envelopes via useEnvelopeLog's `onControl`
+  // callback below -- never part of the negotiation log. `role` starts
+  // `null` until the server's `connected` control frame arrives (there's
+  // a brief instant between opening the socket and hearing back).
+  const [role, setRole] = useState<ClientRole | null>(null);
+  const [pendingQueue, setPendingQueue] = useState<PendingEntry[]>([]);
+  const [admissionStatus, setAdmissionStatus] = useState<"waiting" | "admitted" | "rejected">("waiting");
+  const [negotiationStarted, setNegotiationStarted] = useState(false);
+
+  function handleControl(control: ControlMessage) {
+    switch (control.action) {
+      case "connected":
+        if (control.role) setRole(control.role);
+        break;
+      case "pending_joined":
+        if (control.client_id) {
+          setPendingQueue((current) => {
+            if (current.some((p) => p.clientId === control.client_id)) return current;
+            return [...current, { clientId: control.client_id!, name: control.name || control.client_id! }];
+          });
+        }
+        break;
+      case "admitted":
+        setAdmissionStatus("admitted");
+        setRole("participant");
+        break;
+      case "rejected":
+        setAdmissionStatus("rejected");
+        break;
+      case "start_negotiation":
+        setNegotiationStarted(true);
+        break;
+      default:
+        break;
+    }
+  }
+
+  // `?name=` on the connection URL itself -- server.py reads this purely
+  // to give the host's pending-queue notification something readable to
+  // show (see server.py's participant_endpoint); it's never used for
+  // addressing.
+  const wsUrl = `${wsOrigin()}/ws/${roomId}/${clientId}?name=${encodeURIComponent(displayName)}`;
+  const { status, entries, send, sendControl } = useEnvelopeLog(wsUrl, handleControl);
   const { proposals, consensus } = useNegotiationState(entries);
 
   useEffect(() => {
     logEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [entries, tab]);
+
+  const isHost = role === "host";
+  const isPending = role === "pending";
+
+  const joinLink = `${window.location.origin}/?room=${encodeURIComponent(roomId)}`;
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  function copyJoinLink() {
+    navigator.clipboard?.writeText(joinLink).then(
+      () => {
+        setLinkCopied(true);
+        setTimeout(() => setLinkCopied(false), 1500);
+      },
+      () => {
+        /* clipboard unavailable -- link is still visible/selectable, so
+           no further fallback needed */
+      },
+    );
+  }
+
+  function admit(entry: PendingEntry) {
+    sendControl(clientId, { action: "admit", client_id: entry.clientId });
+    setPendingQueue((current) => current.filter((p) => p.clientId !== entry.clientId));
+  }
+
+  function reject(entry: PendingEntry) {
+    sendControl(clientId, { action: "reject", client_id: entry.clientId });
+    setPendingQueue((current) => current.filter((p) => p.clientId !== entry.clientId));
+  }
+
+  function startNegotiation() {
+    sendControl(clientId, { action: "start_negotiation" });
+    setNegotiationStarted(true);
+  }
 
   // --- Preferences tab state -------------------------------------------
   //
@@ -105,9 +210,39 @@ function ClientApp() {
 
   const preferenceEntries = Object.entries(summarizePreferences(preferences));
 
+  // --- Pending / rejected holding screen --------------------------------
+  //
+  // A joined-but-not-yet-admitted client sees this instead of the normal
+  // room view entirely -- no Room/Preferences tabs, no negotiation log --
+  // until a `control: admitted` frame arrives (or `rejected`, which shows
+  // a distinct message). See ROOM-ADMISSION-PLAN.md section 4.4.
+  if (isPending && admissionStatus !== "admitted") {
+    const rejected = admissionStatus === "rejected";
+    return (
+      <section id="center">
+        <div className="dashboard-header">
+          <a href="/" className="home-link">&larr; Convene</a>
+          <h1>Convene</h1>
+        </div>
+        <div className={"waiting-screen" + (rejected ? " waiting-screen--rejected" : "")}>
+          {!rejected && <div className="waiting-spinner" />}
+          <h2 className="waiting-screen-title">
+            {rejected ? "The host didn't let you in" : "Waiting for the host to let you in"}
+          </h2>
+          <p className="waiting-screen-sub">
+            {rejected
+              ? "Your request to join this room was declined. You can try a different room code, or ask the host to try again."
+              : `You're in room ${roomId}'s queue. Hang tight -- the host will see your name and admit you shortly.`}
+          </p>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section id="center">
       <div className="dashboard-header">
+        <a href="/" className="home-link">&larr; Convene</a>
         <h1>Convene</h1>
         <p>
           <strong>Status:</strong>{" "}
@@ -118,8 +253,57 @@ function ClientApp() {
           <strong>Room:</strong> <code>{roomId}</code>
           {" \u00b7 "}
           <strong>You:</strong> <code>{displayName}</code>
+          {isHost && (
+            <>
+              {" \u00b7 "}
+              <strong className="status-ok">Host</strong>
+            </>
+          )}
         </p>
       </div>
+
+      {isHost && (
+        <div className="host-panel">
+          <div className="host-panel-row">
+            <span className="host-panel-label">Join link</span>
+            <code className="host-join-link">{joinLink}</code>
+            <button type="button" className="host-copy-btn" onClick={copyJoinLink}>
+              {linkCopied ? "Copied!" : "Copy"}
+            </button>
+          </div>
+
+          <div>
+            <span className="host-panel-label">Waiting to join</span>
+            <div className="host-pending-list">
+              {pendingQueue.length === 0 && (
+                <p className="host-pending-empty">No one's waiting right now.</p>
+              )}
+              {pendingQueue.map((entry) => (
+                <div key={entry.clientId} className="host-pending-row">
+                  <span className="host-pending-name">{entry.name}</span>
+                  <div className="host-pending-actions">
+                    <button type="button" className="host-admit-btn" onClick={() => admit(entry)}>
+                      Admit
+                    </button>
+                    <button type="button" className="host-reject-btn" onClick={() => reject(entry)}>
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="host-start-btn"
+            onClick={startNegotiation}
+            disabled={negotiationStarted}
+          >
+            {negotiationStarted ? "Negotiation started" : "Start Negotiation"}
+          </button>
+        </div>
+      )}
 
       {consensus && <ConsensusBanner consensus={consensus} showIcsLink={true} />}
 

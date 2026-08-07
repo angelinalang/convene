@@ -4,6 +4,8 @@
 
 **v3 (Aug 2):** Reworked to match `PROTOCOL.md` v3's peer-consensus model (Sanket, per Aaqel's review) — the coordinator proposes candidates one at a time and tallies votes; it no longer computes every candidate's score from participants' data and declares a winner unilaterally. Envelope types, payload shapes, and the consensus rule below are updated accordingly. `DEMO.md`/`STATUS.md` still describe the prior v2 single-pass flow and need a follow-up reconciliation pass (tracked as an open item, not done in this edit).
 
+**v3.1 (this edit, M.):** Corrected §3's envelope shape to match `server.py`'s actual transport contract — `{ from, to, payload }`, with `type`/`session_id`/`data` nested inside `payload` rather than flat alongside it. The v3 text above described a flat `{ type, from, session_id, payload }` shape that was never valid on the real transport; this was caught when wiring `agent/` (Sanket's implementation, built against the flat description) against the live `server.py` and fixed on the code side first (see `agent/protocol.py`), then reflected back here. No payload *contents*, field names, or negotiation semantics changed — routing/nesting only.
+
 ---
 
 ## The seams this protects
@@ -55,15 +57,31 @@ One participant block, exactly as in `scenario_team_dinner.json`:
 
 ## 3. Message envelope (M.'s transport carries these)
 
+**v3.1 (this edit):** the wire envelope is `{ from, to, payload }`, matching `server.py`'s actual transport contract exactly — `payload` is fully opaque to the transport (never inspected, never mutated), and `to` is either a specific `device_id` (direct message) or omitted/`null` (broadcast to every other device in the room). Everything the negotiation protocol itself needs — `type`, `session_id`, and the message body — lives *inside* `payload`, not at the envelope's top level, so a negotiation message is indistinguishable, transport-wise, from any other traffic on the bus:
+
 ```json
-{ "type": "plan_request | propose | vote | consensus", "from": "device_id", "session_id": "string", "payload": { ... } }
+{
+  "from": "device_id",
+  "to": null,
+  "payload": {
+    "type": "plan_request | propose | vote | consensus",
+    "session_id": "string",
+    "data": { ... }
+  }
+}
 ```
 
-Transport delivers the envelope intact and preserves `from` / `session_id`. It does not inspect `payload`.
+(An earlier draft of this contract put `type`/`session_id` at the envelope's top level — flat alongside `payload`. That shape is not valid on `server.py`, which only ever routes on `from`/`to` and treats everything else as opaque. This section now reflects what the code actually does; see `PROTOCOL.md` §1/§3 for the same correction.)
+
+Transport delivers `payload` intact, byte-for-byte, and routes purely on `from` / `to` — it does not inspect, parse, or care about anything inside `payload`, including `type` and `session_id`. A receiver distinguishes an actual negotiation message from other traffic on the bus (e.g. `server.py`'s own presence/error frames, which are real `{from, to, payload}` envelopes but have no `type` key inside `payload`) by checking for `payload.type` and skipping anything that doesn't have one.
+
+**Room scoping (transport-level, not part of the envelope):** `server.py` routes connections per-room — `/ws/{room_id}/{device_id}` — so `room_id` is a connection-time detail (which socket you're on), never a field inside the envelope or `payload`. The negotiation protocol itself has no concept of rooms; all devices negotiating together simply connect into the same `room_id`.
 
 ---
 
 ## 4. Message payloads (Sanket's protocol)
+
+Each example below shows the value of `payload.data` for that message `type` — i.e. drop it into the envelope shape from §3 (`{ from, to, payload: { type, session_id, data } }`) to get what's actually on the wire.
 
 **plan_request** — coordinator → all devices, once (announces the shared candidate slots)
 ```json
@@ -100,11 +118,40 @@ Transport delivers the envelope intact and preserves `from` / `session_id`. It d
 
 ---
 
+## 3.1 Control field (host-admission handshake — added for host-controlled rooms)
+
+**New, transport-level, deliberately a SIBLING of `payload` — not nested inside it.** This preserves the promise above that `payload` is fully opaque to `server.py`: `control` is a narrow, explicitly-scoped exception, same category as the presence events `server.py` already emits unprompted (§3). A `control` envelope never carries a `payload`, and vice versa — the two are mutually exclusive on the wire.
+
+```json
+{ "from": "device_id | _server", "to": "device_id | null", "control": { "action": "...", ... } }
+```
+
+**Why this exists:** rooms are now host-controlled (Kahoot-style). The *first* client to connect into a fresh `room_id` becomes that room's host. Every subsequent connecting client is held in a server-side pending pool — inert, same pattern as observers — until the host admits or rejects them. The host also gives the negotiation coordinator its "green light" to send `plan_request`, instead of the coordinator firing it immediately on connect.
+
+| Direction | `control.action` | Extra fields | Purpose |
+|---|---|---|---|
+| Server → connecting client | `connected` | `role`: `"host" \| "pending" \| "participant"` | Tells the client which UI to show immediately on connect. |
+| Server → host | `pending_joined` | `client_id`, `name` | Notifies the host someone is waiting. |
+| Host → server | `admit` | `client_id` | Admits one pending client into the room. |
+| Host → server | `reject` | `client_id` | Rejects one pending client; server closes their socket. |
+| Server → admitted/rejected client | `admitted` \| `rejected` | — | Tells that client what happened. |
+| Host → server | `start_negotiation` | — | The green light — broadcast to every current participant, including the coordinator. |
+| Server → sender | `not_authorized` | — | Sent instead of acting, if a non-host device sends any host-only action above. |
+
+**Rules:**
+- Only the room's host may send `admit` / `reject` / `start_negotiation`. `server.py` checks the sender's `client_id` against the room's recorded host and returns a `not_authorized` error `payload` frame (not a `control` frame) otherwise — see §3 for the ordinary error-frame shape.
+- On `admit`, the server moves the client from the pending pool into `room.participants`, then broadcasts the *existing* `participant_joined` presence event exactly as it would for any other join (§3's presence report) — to everyone else in the room, an admitted client is indistinguishable from any join today. The pending queue itself is invisible to non-hosts.
+- `control` envelopes are never mirrored to observers (`/observe/{room_id}/{client_id}`) — they're host/admission plumbing, not negotiation traffic on the bus.
+- If the host disconnects, the room's host slot resets; the next client to connect into that still-live room becomes its new host. Anyone still in the pending pool at that point simply stays pending until a host shows up to act on them.
+- `agent/coordinator.py` now blocks on receiving `{"control": {"action": "start_negotiation"}}` before sending its first `plan_request` — everything after that point (rounds, voting, consensus) is unchanged.
+
+---
+
 ## PM compatibility checklist (sign off before wiring the loop)
 
 - [ ] Sanket's scoring reproduces `expected_scores` in `scenario_team_dinner.json` for the unanimous round (winner `friday_1830`).
 - [ ] Devices emit **`vote` (decision + time_score for one candidate) only** — `busy_blocks` and full `time_scores` maps never appear in any on-the-wire payload.
-- [ ] M.'s envelope preserves `type`, `from`, `session_id` unmodified; dashboard renders round-by-round votes + final consensus (including `consensus_type`).
+- [ ] M.'s envelope preserves `from`, `to`, and `payload` (with `type`/`session_id`/`data` intact inside it) unmodified; dashboard renders round-by-round votes + final consensus (including `consensus_type`).
 - [ ] Field names match the fixture exactly (`time_scores`, `preferred_start_window`, `candidates`, `scoring_weights`).
 - [ ] All engineers have read this file and agree.
 - [ ] **Follow-up (not blocking):** reconcile `DEMO.md`/`STATUS.md` to the v3 peer-consensus flow — they still describe v2's single coordinator-scored pass.

@@ -11,6 +11,52 @@ export interface Envelope {
   payload: unknown;
 }
 
+// --- control: host-admission handshake -----------------------------------
+//
+// NEW, transport-level, and deliberately a SIBLING of `payload` on the
+// envelope -- not nested inside it -- so `payload` remains exactly as
+// opaque to server.py as it always was (see ROOM-ADMISSION-PLAN.md
+// section 4.2 and docs/CONTRACTS.md's `control` section). A `control`
+// envelope never carries a `payload` at all; the two are mutually
+// exclusive on the wire. Used solely for the host/pending-queue
+// admission flow -- it has nothing to do with the negotiation protocol
+// itself and is never mirrored to observers.
+
+export type ControlAction =
+  | "connected"
+  | "pending_joined"
+  | "admit"
+  | "reject"
+  | "admitted"
+  | "rejected"
+  | "start_negotiation"
+  | "not_authorized";
+
+export type ClientRole = "host" | "pending" | "participant";
+
+export interface ControlMessage {
+  action: ControlAction;
+  role?: ClientRole;
+  client_id?: string;
+  name?: string;
+}
+
+export interface ControlEnvelope {
+  from: string;
+  to?: string | null;
+  control: ControlMessage;
+}
+
+export function isControlEnvelope(value: unknown): value is ControlEnvelope {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "control" in value &&
+    (value as { control: unknown }).control !== null &&
+    typeof (value as { control: unknown }).control === "object"
+  );
+}
+
 export interface LogEntry {
   id: number;
   receivedAt: string;
@@ -26,7 +72,11 @@ export type EnvelopeKind =
   | "presence"
   | "proposal"
   | "consensus"
-  | "preferences";
+  | "preferences"
+  | "agent_plan_request"
+  | "agent_propose"
+  | "agent_vote"
+  | "agent_consensus";
 
 // --- chat: { name?, message } -----------------------------------------
 
@@ -116,10 +166,41 @@ export function isPreferencesPayload(payload: unknown): payload is PreferencesPa
   return typeof prefs === "object" && prefs !== null && !Array.isArray(prefs);
 }
 
+// --- real negotiation protocol frames -----------------------------------
+//
+// agent/protocol.py's make_envelope nests {type, session_id, data} inside
+// `payload` (see docs/CONTRACTS.md v3.1) -- this is the REAL wire format
+// the coordinator/participants use, distinct from the dashboard's own
+// provisional chat/proposal/consensus conventions above. Recognized
+// separately so plan_request/propose/vote/consensus render as readable
+// lines instead of falling through to a raw JSON dump.
+
+const NEGOTIATION_TYPES = ["plan_request", "propose", "vote", "consensus"] as const;
+export type NegotiationType = (typeof NEGOTIATION_TYPES)[number];
+
+export interface NegotiationEnvelopePayload {
+  type: NegotiationType;
+  session_id: string;
+  data: Record<string, unknown>;
+}
+
+export function isNegotiationPayload(payload: unknown): payload is NegotiationEnvelopePayload {
+  if (typeof payload !== "object" || payload === null) return false;
+  const type = (payload as { type?: unknown }).type;
+  return (
+    typeof type === "string" &&
+    (NEGOTIATION_TYPES as readonly string[]).includes(type) &&
+    "data" in payload
+  );
+}
+
 // --- envelope classification --------------------------------------------
 
 export function envelopeKind(envelope: Envelope): EnvelopeKind {
   if (envelope.from !== SERVER_SENDER_ID) {
+    if (isNegotiationPayload(envelope.payload)) {
+      return `agent_${envelope.payload.type}` as EnvelopeKind;
+    }
     if (isConsensusPayload(envelope.payload)) return "consensus";
     if (isProposalPayload(envelope.payload)) return "proposal";
     if (isPreferencesPayload(envelope.payload)) return "preferences";

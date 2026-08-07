@@ -5,6 +5,7 @@ import { useNegotiationState } from "./shared/useNegotiationState";
 import { ConsensusBanner } from "./shared/ConsensusBanner";
 import { ProposalSidebar } from "./shared/ProposalSidebar";
 import { NegotiationLog } from "./shared/NegotiationLog";
+import { wsOrigin } from "./shared/wsBase";
 
 // The dashboard is an OBSERVER, not a participant. It never sends traffic
 // into the system -- it only watches. The server mirrors every envelope
@@ -16,8 +17,12 @@ import { NegotiationLog } from "./shared/NegotiationLog";
 // This view is only ever reached at its own URL (no ?view= param, or an
 // unrecognized one) -- see main.tsx. It has no knowledge of ClientApp and
 // vice versa; they are two independent front doors onto the same room.
-
-const WS_HOST = "localhost:8000";
+//
+// Transport origin derived from the page's own origin -- see
+// shared/wsBase.ts -- not a hardcoded "localhost:8000". Same reasoning
+// as ClientApp.tsx: this is what lets the identical build work whether
+// reached from the machine serving it, a phone on the LAN, or a phone
+// on the internet once server.py is deployed publicly.
 
 function ObserverApp() {
   const logEndRef = useRef<HTMLDivElement | null>(null);
@@ -25,7 +30,7 @@ function ObserverApp() {
   const roomId = new URLSearchParams(window.location.search).get("room") || "demo-room";
   const observerId = new URLSearchParams(window.location.search).get("id") || "dashboard";
 
-  const { status, entries } = useEnvelopeLog(`ws://${WS_HOST}/observe/${roomId}/${observerId}`);
+  const { status, entries } = useEnvelopeLog(`${wsOrigin()}/observe/${roomId}/${observerId}`);
   const { proposals, consensus } = useNegotiationState(entries);
 
   useEffect(() => {
@@ -35,6 +40,7 @@ function ObserverApp() {
   return (
     <section id="center">
       <div className="dashboard-header">
+        <a href="/" className="home-link">&larr; Convene</a>
         <h1>Convene Dashboard</h1>
         <p>
           <strong>Status:</strong>{" "}

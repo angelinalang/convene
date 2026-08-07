@@ -1,9 +1,10 @@
 # Convene — Negotiation Protocol Spec
 
 > **Owned by Sanket (SWE-2).** Phase 0 deliverable. Grounded in
-> `docs/CONTRACTS.md` (v2), `data/fixtures/scenario_team_dinner.json`, and `evals/run_scenario.py`.
+> `docs/CONTRACTS.md` (v3.1), `data/fixtures/scenario_team_dinner.json`, and `evals/run_scenario.py`.
 > Field names, payload shapes, and scoring math match CONTRACTS.md exactly — do not diverge without PM + all-engineer sign-off. Model-agnostic: assume a model sits behind an interface; the protocol does not couple to NPU/CPU.
 > **v3:** reworked from a coordinator-decides model to peer consensus, per Aaqel's review — see **§8 Decisions log** item 8.
+> **v3.1 correction (M.):** §1 and §3's envelope shape corrected to `{ from, to, payload }` (matching `server.py`'s real transport contract), with `type`/`session_id`/`data` nested inside `payload` rather than flat alongside it. No negotiation semantics, field names, or payload contents changed — see `CONTRACTS.md`'s v3.1 note for the full explanation.
 
 ---
 
@@ -12,7 +13,7 @@
 - **Coordinator** — a fixed/simulated agent on the PC (per ROADMAP's "demo on 2 devices, 3rd simulated"). Announces the shared candidate slots, proposes them one at a time, tallies each round's votes, and declares the result. **Never sees a raw calendar, and cannot override a vote** — it routes and tallies, it does not decide. No runtime election in v1 — the coordinator role is assigned, not negotiated.
 - **Participant** — one agent per owner's device. Loads *only its own* fixture. On each proposed candidate, checks its own local availability and votes `agree` or `disagree` — the decision never leaves the device unverified; only the vote does.
 
-One device may play both roles. Every message rides M.'s envelope: `{ type, from, session_id, payload }`. The coordinator mints `session_id` when it sends `plan_request`; every reply in that negotiation echoes it unchanged.
+One device may play both roles. Every message rides M.'s envelope: `{ from, to, payload }`, per `CONTRACTS.md` §3 (v3.1) — `payload` is opaque to the transport, and everything the negotiation protocol needs (`type`, `session_id`, message body) lives *inside* `payload`, not at the envelope's top level. The coordinator mints `session_id` when it sends `plan_request`; every reply in that negotiation echoes it unchanged.
 
 ---
 
@@ -52,7 +53,7 @@ The coordinator's only judgment call is *which candidate to propose next* (candi
 
 ## 3. Message definitions
 
-Envelope (unchanged, from CONTRACTS.md §3): `{ "type": "plan_request | propose | vote | consensus", "from": "device_id", "session_id": "string", "payload": { ... } }`
+Envelope (corrected from CONTRACTS.md §3 — see that file's v3.1 note): `{ "from": "device_id", "to": "device_id | null", "payload": { "type": "plan_request | propose | vote | consensus", "session_id": "string", "data": { ... } } }`. `to` is `null`/omitted for every message type below — every message in this negotiation is a broadcast to the whole room, never a direct message to one device. Each payload shown below is the value of `payload.data`, not the full envelope.
 
 **plan_request** — coordinator → all devices, once
 ```json
