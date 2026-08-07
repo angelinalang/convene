@@ -6,10 +6,15 @@ Convene is an AI driven platform where agents, acting on behalf of users come to
 
 # TEAM MEMBERS
 Angelina Lang - angelinalang@ou.edu
+
 Samhitha Harish - hsksamhitha@gmail.com
+
 Mohammed Aaqel Shaik Abdul Mazeed - mshai4@uic.edu
+
 Sanket Patel - sanketp@bdx.edu
+
 Nishitha Khasnavis - nishitha.khasnavis@gmail.com
+
 
 # SETUP INSTRUCTIONS / DEPENDENCIES
 
