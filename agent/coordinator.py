@@ -26,7 +26,9 @@ async def _collect_round_votes(ws, round_no: int, expected_from_wire: set) -> li
     while remaining:
         raw = await ws.recv()
         envelope = protocol.decode(raw)
-        if envelope["type"] != protocol.VOTE:
+        if envelope.get("type") != protocol.VOTE:
+            # Ignore server.py transport control frames (presence, error) and
+            # any protocol message that isn't a vote for this round.
             continue
         payload = envelope["payload"]
         if payload["round"] != round_no or payload["device_id"] not in remaining:
@@ -141,6 +143,11 @@ def main():
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument(
+        "--room",
+        default="negotiation",
+        help="server.py room id (transport-level; must match each participant's --room).",
+    )
+    parser.add_argument(
         "--expected-devices",
         default=None,
         help="Comma-separated device_ids to wait on (default: every participant in the fixture).",
@@ -159,7 +166,7 @@ def main():
         else [p["device_id"] for p in fixture["participants"]]
     )
 
-    uri = f"ws://{args.host}:{args.port}/ws/{args.device_id}"
+    uri = f"ws://{args.host}:{args.port}/ws/{args.room}/{args.device_id}"
     asyncio.run(run_coordinator(args.device_id, args.fixture, uri, expected_devices, args.also_participant))
 
 

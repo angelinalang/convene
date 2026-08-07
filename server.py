@@ -88,8 +88,13 @@ async def _safe_send(websocket: WebSocket, envelope: dict) -> None:
 
 
 async def mirror_to_observers(room: Room, envelope: dict) -> None:
-    """Copy an envelope, verbatim, to every observer in the room."""
-    for observer_ws in room.observers.values():
+    """Copy an envelope, verbatim, to every observer in the room.
+
+    Iterates a snapshot -- an observer connecting/disconnecting concurrently
+    (a coroutine yields on every `await`, and another connection handler can
+    run in between) would otherwise mutate room.observers mid-iteration and
+    raise "dictionary changed size during iteration"."""
+    for observer_ws in list(room.observers.values()):
         await _safe_send(observer_ws, envelope)
 
 
@@ -159,7 +164,10 @@ async def broadcast_presence_event(
     }
     logger.info("presence -> room %s: %s %s", room_id, client_id, event)
 
-    for cid, ws in room.participants.items():
+    # Snapshot before iterating -- see mirror_to_observers() for why: a
+    # concurrent connect/disconnect can mutate room.participants between
+    # awaits inside this loop.
+    for cid, ws in list(room.participants.items()):
         if cid == exclude_client_id:
             continue
         await _safe_send(ws, envelope)

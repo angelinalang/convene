@@ -44,7 +44,7 @@ async def run():
     server = uvicorn.Server(config)
     server_task = asyncio.create_task(server.serve())
 
-    base_uri = f"ws://{HOST}:{PORT}/ws"
+    base_uri = f"ws://{HOST}:{PORT}/ws/negotiation"
     await _wait_for_server(f"{base_uri}/_healthcheck")
 
     fixture = protocol.load_fixture(FIXTURE)

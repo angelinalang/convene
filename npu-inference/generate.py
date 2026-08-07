@@ -33,6 +33,22 @@ from pathlib import Path
 DEFAULT_NPU_MODEL_DIR = Path(__file__).parent / "models" / "qwen2.5-1.5b-instruct-onnx-qnn"
 DEFAULT_CPU_MODEL_DIR = Path(__file__).parent / "models" / "tiny-llama-chat-onnx"
 
+# onnxruntime-genai raises if the same EP library is registered twice in one
+# process ("QNNExecutionProvider" already registered) -- guard so callers that
+# build more than one model per process (e.g. re-using this module across
+# several generate() calls) don't crash on the second call.
+_qnn_ep_registered = False
+
+
+def _register_qnn_ep(og):
+    global _qnn_ep_registered
+    if _qnn_ep_registered:
+        return
+    import onnxruntime_qnn as qnn
+
+    og.register_execution_provider_library("QNNExecutionProvider", qnn.get_library_path())
+    _qnn_ep_registered = True
+
 
 def build_model(npu_model_dir: str, cpu_model_dir: str, force_cpu: bool = False):
     """
@@ -43,11 +59,7 @@ def build_model(npu_model_dir: str, cpu_model_dir: str, force_cpu: bool = False)
 
     if not force_cpu:
         try:
-            import onnxruntime_qnn as qnn
-
-            og.register_execution_provider_library(
-                "QNNExecutionProvider", qnn.get_library_path()
-            )
+            _register_qnn_ep(og)
             cfg = og.Config(npu_model_dir)
             cfg.append_provider("QNNExecutionProvider")
             # QnnHtp.dll = Hexagon Tensor Processor backend -> the actual NPU.
@@ -63,18 +75,26 @@ def build_model(npu_model_dir: str, cpu_model_dir: str, force_cpu: bool = False)
     return model, "CPU (CPUExecutionProvider)", cpu_model_dir
 
 
-def generate(prompt: str, npu_model_dir: str, cpu_model_dir: str,
-             max_new_tokens: int = 200, force_cpu: bool = False):
+def load_model(npu_model_dir: str, cpu_model_dir: str, force_cpu: bool = False):
+    """
+    Build the model + tokenizer once. Callers that need more than one
+    generation (e.g. a caller re-using this module across many prompts in the
+    same process) should hold onto the returned (model, tokenizer) and pass
+    them to generate_with_model() instead of calling build_model() again --
+    that avoids both the reload cost (multi-second weight load) and the QNN
+    re-registration issue build_model() already guards against.
+    Returns (model, tokenizer, backend_name, model_dir_used).
+    """
     import onnxruntime_genai as og
 
-    t0 = time.time()
     model, backend, model_dir = build_model(npu_model_dir, cpu_model_dir, force_cpu=force_cpu)
-    load_s = time.time() - t0
-    print(f"[info] backend: {backend}")
-    print(f"[info] model dir: {model_dir}")
-    print(f"[info] model load time: {load_s:.2f}s")
-
     tokenizer = og.Tokenizer(model)
+    return model, tokenizer, backend, model_dir
+
+
+def generate_with_model(model, tokenizer, prompt: str, max_new_tokens: int = 200):
+    """Run one generation against an already-built model/tokenizer (no reload)."""
+    import onnxruntime_genai as og
 
     messages = json.dumps([{"role": "user", "content": prompt}])
     chat_prompt = tokenizer.apply_chat_template(messages=messages, add_generation_prompt=True)
@@ -96,6 +116,19 @@ def generate(prompt: str, npu_model_dir: str, cpu_model_dir: str,
 
     text = tokenizer.decode(out_tokens)
     n = len(out_tokens)
+    return text, gen_s, n
+
+
+def generate(prompt: str, npu_model_dir: str, cpu_model_dir: str,
+             max_new_tokens: int = 200, force_cpu: bool = False):
+    t0 = time.time()
+    model, tokenizer, backend, model_dir = load_model(npu_model_dir, cpu_model_dir, force_cpu=force_cpu)
+    load_s = time.time() - t0
+    print(f"[info] backend: {backend}")
+    print(f"[info] model dir: {model_dir}")
+    print(f"[info] model load time: {load_s:.2f}s")
+
+    text, gen_s, n = generate_with_model(model, tokenizer, prompt, max_new_tokens=max_new_tokens)
     print(f"[info] generated {n} tokens in {gen_s:.2f}s ({n / gen_s if gen_s > 0 else 0:.1f} tok/s)")
     return text, backend
 
