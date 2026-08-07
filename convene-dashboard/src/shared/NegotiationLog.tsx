@@ -6,6 +6,7 @@ import {
   type ProposalPayload,
   type ConsensusPayload,
   type PreferencesPayload,
+  type NegotiationEnvelopePayload,
   type Envelope,
 } from "./protocol";
 import { colorForSender, destinationLabel, formatProposalWhen, initials } from "./display";
@@ -27,6 +28,29 @@ function preferencesLabel(payload: PreferencesPayload, from: string): string {
   const who = payload.name || from;
   const summary = Object.values(payload.preferences).filter(Boolean).join(", ");
   return summary ? `${who} updated preferences: ${summary}` : `${who} updated preferences`;
+}
+
+// Readable one-line renderings of the real negotiation-protocol messages
+// (agent/protocol.py's plan_request | propose | vote | consensus) --
+// these carry {type, session_id, data} inside `payload` (see
+// docs/CONTRACTS.md v3.1), distinct from the dashboard's own provisional
+// chat/proposal/consensus conventions elsewhere in this file.
+function negotiationLabel(payload: NegotiationEnvelopePayload, from: string): string {
+  const d = payload.data;
+  switch (payload.type) {
+    case "plan_request":
+      return `${from} started planning: "${d.request ?? d.event_type ?? "..."}"`;
+    case "propose":
+      return `${from} proposed ${d.candidate_id} (round ${d.round})`;
+    case "vote":
+      return `${d.device_id ?? from} voted ${d.decision} on ${d.candidate_id} (round ${d.round}, time_score ${d.time_score})`;
+    case "consensus": {
+      const kind = d.consensus_type === "compromise" ? "Compromise" : "Consensus";
+      return `${kind} reached: ${d.label ?? d.winner} (final_score ${d.final_score})`;
+    }
+    default:
+      return `${from}: ${payload.type}`;
+  }
 }
 
 interface NegotiationLogProps {
@@ -59,6 +83,28 @@ export function NegotiationLog({ entries, emptyMessage, logEndRef }: Negotiation
             <div key={id} className="system-row system-row--preferences">
               <span className="system-dot" />
               <span className="system-text">{preferencesLabel(payload, envelope.from)}</span>
+              <span className="system-time">{receivedAt}</span>
+            </div>
+          );
+        }
+
+        if (
+          kind === "agent_plan_request" ||
+          kind === "agent_propose" ||
+          kind === "agent_vote" ||
+          kind === "agent_consensus"
+        ) {
+          const payload = envelope.payload as NegotiationEnvelopePayload;
+          return (
+            <div
+              key={id}
+              className={
+                "system-row system-row--negotiation" +
+                (kind === "agent_consensus" ? " system-row--negotiation-consensus" : "")
+              }
+            >
+              <span className="system-dot" />
+              <span className="system-text">{negotiationLabel(payload, envelope.from)}</span>
               <span className="system-time">{receivedAt}</span>
             </div>
           );

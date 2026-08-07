@@ -19,6 +19,9 @@ from agent import coordinator, participant, protocol
 HOST = "127.0.0.1"
 PORT = 8123
 FIXTURE = "data/fixtures/scenario_team_dinner.json"
+# server.py routes per-room (/ws/{room_id}/{client_id}); the wire protocol
+# itself has no concept of rooms, so any fixed id works here.
+ROOM_ID = "demo-room"
 
 
 async def _wait_for_server(uri: str, attempts: int = 50):
@@ -44,7 +47,7 @@ async def run():
     server = uvicorn.Server(config)
     server_task = asyncio.create_task(server.serve())
 
-    base_uri = f"ws://{HOST}:{PORT}/ws"
+    base_uri = f"ws://{HOST}:{PORT}/ws/{ROOM_ID}"
     await _wait_for_server(f"{base_uri}/_healthcheck")
 
     fixture = protocol.load_fixture(FIXTURE)
@@ -57,8 +60,12 @@ async def run():
     orig_encode = protocol.encode
 
     def spying_encode(envelope):
-        if envelope["type"] == protocol.VOTE:
-            seen_votes.append(envelope["payload"])
+        # protocol.make_envelope now nests {type, session_id, data} inside
+        # `payload`, to conform to server.py's `{from, to, payload}` wire
+        # contract -- read from there instead of the envelope's top level.
+        msg = envelope["payload"]
+        if msg["type"] == protocol.VOTE:
+            seen_votes.append(msg["data"])
         return orig_encode(envelope)
 
     protocol.encode = spying_encode

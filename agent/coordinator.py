@@ -26,14 +26,40 @@ async def _collect_round_votes(ws, round_no: int, expected_from_wire: set) -> li
     while remaining:
         raw = await ws.recv()
         envelope = protocol.decode(raw)
-        if envelope["type"] != protocol.VOTE:
+
+        # Same reasoning as participant.py: server.py's own presence/error
+        # frames ride the same bus and have no `type` inside `payload` --
+        # skip anything that isn't a negotiation-protocol message.
+        msg = envelope.get("payload") or {}
+        if msg.get("type") != protocol.VOTE:
             continue
-        payload = envelope["payload"]
+        payload = msg["data"]
         if payload["round"] != round_no or payload["device_id"] not in remaining:
             continue
         remaining.discard(payload["device_id"])
         votes.append(payload)
     return votes
+
+
+async def _wait_for_start_signal(ws) -> None:
+    """Block until the room's host sends
+    `{"control": {"action": "start_negotiation"}}` (see server.py and
+    ROOM-ADMISSION-PLAN.md section 4.3). This is the human "green light"
+    -- the coordinator otherwise used to fire `plan_request` the instant
+    it connected. `control` is a transport-level sibling of `payload`,
+    not a negotiation message, so it's read directly off the decoded
+    envelope rather than through the payload/type path `_collect_round_votes`
+    uses. Any other traffic seen while waiting (presence events, other
+    control actions like `connected`/`pending_joined` meant for the host,
+    etc.) is simply skipped -- the coordinator has nothing to do with it
+    either way.
+    """
+    while True:
+        raw = await ws.recv()
+        envelope = protocol.decode(raw)
+        control = envelope.get("control")
+        if control and control.get("action") == "start_negotiation":
+            return
 
 
 def _resolve_compromise(round_history: list) -> dict:
@@ -61,6 +87,10 @@ async def run_coordinator(
 
     async with websockets.connect(uri) as ws:
         log.info("connected as %s, session %s", device_id, session_id)
+
+        log.info("waiting for host's start_negotiation signal...")
+        await _wait_for_start_signal(ws)
+        log.info("received start_negotiation -- beginning plan_request")
 
         await ws.send(
             protocol.encode(
@@ -141,6 +171,11 @@ def main():
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument(
+        "--room-id",
+        default="demo-room",
+        help="server.py room_id to connect into (server.py routes per-room; the wire protocol itself has no concept of rooms).",
+    )
+    parser.add_argument(
         "--expected-devices",
         default=None,
         help="Comma-separated device_ids to wait on (default: every participant in the fixture).",
@@ -159,7 +194,7 @@ def main():
         else [p["device_id"] for p in fixture["participants"]]
     )
 
-    uri = f"ws://{args.host}:{args.port}/ws/{args.device_id}"
+    uri = f"ws://{args.host}:{args.port}/ws/{args.room_id}/{args.device_id}"
     asyncio.run(run_coordinator(args.device_id, args.fixture, uri, expected_devices, args.also_participant))
 
 

@@ -29,14 +29,26 @@ async def run_participant(device_id: str, fixture_path: str, uri: str) -> dict:
         while True:
             raw = await ws.recv()
             envelope = protocol.decode(raw)
-            session_id = envelope["session_id"] or session_id
 
-            if envelope["type"] == protocol.PLAN_REQUEST:
-                log.info("plan_request: %s", envelope["payload"]["request"])
+            # server.py's own traffic -- presence announcements, error
+            # frames -- rides the same bus and has no `type` inside
+            # `payload` (it's not a negotiation-protocol message at all).
+            # Skip anything that isn't ours rather than assuming every
+            # envelope on the wire is a negotiation message.
+            msg = envelope.get("payload") or {}
+            msg_type = msg.get("type")
+            if msg_type is None:
+                continue
 
-            elif envelope["type"] == protocol.PROPOSE:
-                candidate_id = envelope["payload"]["candidate_id"]
-                round_no = envelope["payload"]["round"]
+            session_id = msg.get("session_id") or session_id
+            data = msg.get("data", {})
+
+            if msg_type == protocol.PLAN_REQUEST:
+                log.info("plan_request: %s", data["request"])
+
+            elif msg_type == protocol.PROPOSE:
+                candidate_id = data["candidate_id"]
+                round_no = data["round"]
                 candidate = protocol.candidate_by_id(fixture, candidate_id)
                 vote = protocol.vote_for(me, candidate)
                 log.info("round %s: propose %s -> %s", round_no, candidate_id, vote["decision"])
@@ -53,9 +65,9 @@ async def run_participant(device_id: str, fixture_path: str, uri: str) -> dict:
                 )
                 await ws.send(protocol.encode(reply))
 
-            elif envelope["type"] == protocol.CONSENSUS:
-                log.info("consensus: %s (%s)", envelope["payload"]["winner"], envelope["payload"]["consensus_type"])
-                return envelope["payload"]
+            elif msg_type == protocol.CONSENSUS:
+                log.info("consensus: %s (%s)", data["winner"], data["consensus_type"])
+                return data
 
 
 def main():
@@ -64,9 +76,14 @@ def main():
     parser.add_argument("--fixture", default="data/fixtures/scenario_team_dinner.json")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--room-id",
+        default="demo-room",
+        help="server.py room_id to connect into (server.py routes per-room; the wire protocol itself has no concept of rooms).",
+    )
     args = parser.parse_args()
 
-    uri = f"ws://{args.host}:{args.port}/ws/{args.device_id}"
+    uri = f"ws://{args.host}:{args.port}/ws/{args.room_id}/{args.device_id}"
     asyncio.run(run_participant(args.device_id, args.fixture, uri))
 
 

@@ -22,7 +22,24 @@ DISAGREE = "disagree"
 
 
 def make_envelope(type_: str, from_: str, session_id: str, payload: dict) -> dict:
-    return {"type": type_, "from": from_, "session_id": session_id, "payload": payload}
+    """Build one negotiation-protocol message, wire-shaped to conform to
+    server.py's transport contract: every envelope on the bus is strictly
+    `{from, to, payload}`, and `payload` is opaque to the server (never
+    inspected or mutated). The negotiation protocol's own fields --
+    `type`, `session_id`, and the message body -- live *inside* `payload`,
+    not at the envelope's top level, so a negotiation message is
+    indistinguishable, transport-wise, from any other traffic on the bus.
+
+    `to` is left `None` (server.py's broadcast sentinel meaning) since
+    every negotiation message so far -- plan_request, propose, vote,
+    consensus -- is meant for every other participant in the room, not
+    one specific recipient.
+    """
+    return {
+        "from": from_,
+        "to": None,
+        "payload": {"type": type_, "session_id": session_id, "data": payload},
+    }
 
 
 def encode(envelope: dict) -> str:
